@@ -1,6 +1,6 @@
 {
-  "name": "Saumyaa — private two-person chat",
-  "short_name": "Saumyaa",
+  "name": "SauMoon — private two-person chat",
+  "short_name": "SauMoon",
   "description": "A private peer-to-peer chat for two people.",
   "start_url": "./",
   "scope": "./",

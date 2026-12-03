@@ -90,7 +90,7 @@
   async function prepareKey() {
     const pass = el.pass.value;
     if (pass.length < 12) throw new Error('Secret code needs at least 12 characters.');
-    if (!window.crypto?.subtle || !navigator.locks?.request) throw new Error('Open the HTTPS Saumyaa link directly in Chrome to unlock chats.');
+    if (!window.crypto?.subtle || !navigator.locks?.request) throw new Error('Open the HTTPS SauMoon link directly in Chrome to unlock chats.');
     try {
       const store = createChatStore('duochat-local');
       try {
@@ -110,8 +110,8 @@
         $('freshChat').hidden = false;
         throw new Error('Enter the original code for saved messages, or use this code with separate history below. Your previous chats are kept.');
       }
-      if (error.name === 'QuotaExceededError') throw new Error('Device storage is full. Free some space without clearing Saumyaa data, then retry.');
-      throw new Error('Browser storage is unavailable. Open Saumyaa directly in Chrome and retry.');
+      if (error.name === 'QuotaExceededError') throw new Error('Device storage is full. Free some space without clearing SauMoon data, then retry.');
+      throw new Error('Browser storage is unavailable. Open SauMoon directly in Chrome and retry.');
     }
     key = await DuoCrypto.makeKey(pass);
   }
@@ -164,7 +164,7 @@
   const base64ToBytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   async function queueFile(file) { const data = bytesToBase64(new Uint8Array(await file.arrayBuffer())); const msg = { id: uid(), time: Date.now(), mine: true, state: 'queued', room: roomBase, file: { name: file.name, size: file.size, type: file.type || 'application/octet-stream', data } }; await saveAndRender(msg); if (canSend()) try { await transmit(msg); } catch { toast('File queued until reconnection.'); } }
   async function sendFile(msg) { const f = msg.file; await sendEncrypted({ type: 'file-start', id: msg.id, messageId: msg.id, name: f.name, size: f.size, mime: f.type, time: msg.time }); for (let i = 0, n = 0; i < f.data.length; i += CHUNK_SIZE, n++) await sendEncrypted({ type: 'file-chunk', id: msg.id, index: n, chunk: f.data.slice(i, i + CHUNK_SIZE) }); await sendEncrypted({ type: 'file-end', id: msg.id, messageId: msg.id, time: msg.time }); }
-  function notify(msg) { if (document.hidden && Notification.permission === 'granted') new Notification('Saumyaa', { body: msg.text || `Sent a file: ${msg.file?.name || 'attachment'}` }); }
+  function notify(msg) { if (document.hidden && Notification.permission === 'granted') new Notification('SauMoon', { body: msg.text || `Sent a file: ${msg.file?.name || 'attachment'}` }); }
   async function openMedia(video) { return navigator.mediaDevices.getUserMedia({ audio: true, video }); }
   function wireCall(call) { mediaCall = call; call.on('stream', stream => { $('remoteVideo').srcObject = stream; $('callStatus').textContent = 'Connected'; }); call.on('close', () => endCall(false)); call.on('error', () => { toast('Call failed. Please try again.'); endCall(false); }); }
   async function startCall(video) {
@@ -198,7 +198,7 @@
   el.composer.addEventListener('submit', async event => { event.preventDefault(); const text = el.input.value.trim(); if (!text && !selectedFile) return; if (text) { await sendText(text); el.input.value = ''; } if (selectedFile) { const file = selectedFile; selectedFile = null; el.preview.classList.add('hidden'); await queueFile(file); } });
   el.input.addEventListener('input', () => { el.input.style.height = 'auto'; el.input.style.height = `${Math.min(el.input.scrollHeight, 120)}px`; if (canSend() && Date.now() - lastTypingSent > 700) { lastTypingSent = Date.now(); sendEncrypted({ type: 'typing' }).catch(() => {}); } });
   $('attachButton').addEventListener('click', () => el.file.click()); el.file.addEventListener('change', () => setFile(el.file.files[0])); $('removeFile').addEventListener('click', () => { selectedFile = null; el.file.value = ''; el.preview.classList.add('hidden'); });
-  $('exportButton').addEventListener('click', async () => { try { const backup = await DuoDB.exportBackup(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' })); a.download = 'saumyaa-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch { toast('Backup could not be created.'); } });
+  $('exportButton').addEventListener('click', async () => { try { const backup = await DuoDB.exportBackup(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' })); a.download = 'saumoon-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch { toast('Backup could not be created.'); } });
   $('importButton').addEventListener('click', () => $('importFile').click()); $('importFile').addEventListener('change', () => importChat($('importFile').files[0]));
   $('clearButton').addEventListener('click', async () => { if (confirm('Delete this local chat history from this device? This cannot be undone.')) { await DuoDB.clearMessages(); await renderMessages(); toast('Local chat cleared.'); } });
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && canSend()) { for (const m of (await DuoDB.getMessages()).filter(m => !m.mine && m.state === 'delivered')) await sendEncrypted({ type: 'receipt', id: m.id, state: 'read' }); } });
