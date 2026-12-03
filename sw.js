@@ -1,5 +1,5 @@
-const CACHE = 'duochat-shell-v24';
-const SHELL = ['./', './index.html', './style.css', './app.js', './install.js', './db.js', './crypto.js', './firebase-config.js', './firebase-sync.js', './manifest.webmanifest?v=3', './saumyaa-s-192.png', './saumyaa-s-512.png'];
+const CACHE = 'duochat-shell-v25';
+const SHELL = ['./', './index.html', './style.css', './app.js', './install.js', './db.js', './crypto.js', './firebase-config.js', './firebase-sync.js', './manifest.webmanifest?v=4', './icon.svg?v=3', './saumyaa-s-192.png', './saumyaa-s-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('duochat-shell-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {
