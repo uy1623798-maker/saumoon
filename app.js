@@ -33,9 +33,10 @@
     try { await navigator.clipboard.writeText(el.pass.value); showError('Code copied. Share it privately and clear the clipboard afterward.'); }
     catch { showError('Could not copy. Use Show code to copy it manually.'); }
   });
-  let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, flushing = false, roomBase, peerSlot = 0;
+  let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, flushing = false, roomBase, peerSlot = 0, cloud;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
-  const MAX_FILE = 5 * 1024 * 1024, CHUNK_SIZE = 42 * 1024;
+  const MAX_FILE = 5 * 1024 * 1024, CHUNK_SIZE = 42 * 1024, MESSAGE_LIFETIME = 24 * 60 * 60 * 1000;
+  const expired = time => Number.isFinite(time) && time <= Date.now() - MESSAGE_LIFETIME;
 
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
   const escape = text => String(text).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;', "'":'&#039;' })[c]);
@@ -47,10 +48,38 @@
   function stateTick(state) { return state === 'read' ? '<span class="ticks read">✓✓</span>' : state === 'delivered' ? '<span class="ticks">✓✓</span>' : state === 'sent' ? '<span class="ticks">✓</span>' : '<span class="ticks">◷</span>'; }
   function attachmentMarkup(file) { const url = file.data ? URL.createObjectURL(new Blob([base64ToBytes(file.data)], { type: 'application/octet-stream' })) : ''; return `<a class="attachment" href="${url || '#'}" ${url ? `download="${escape(file.name)}"` : ''}><span class="file-icon">${file.type?.startsWith('image/') ? '▧' : '▣'}</span><span>${escape(file.name)}<br><small>${Math.ceil(file.size / 1024)} KB</small></span></a>`; }
   function messageNode(msg) { const node = document.createElement('article'); node.className = `bubble ${msg.mine ? 'mine' : ''}`; node.dataset.id = msg.id; node.innerHTML = `${msg.text ? `<div class="body">${escape(msg.text)}</div>` : ''}${msg.file ? attachmentMarkup(msg.file) : ''}<div class="meta"><span>${formatTime(msg.time)}</span>${msg.mine ? stateTick(msg.state) : ''}</div>`; return node; }
-  async function renderMessages() { const messages = await DuoDB.getMessages(); el.messages.innerHTML = ''; if (!messages.length) el.messages.innerHTML = '<p class="empty">Your messages stay only on this device. Start the conversation when you are connected.</p>'; else messages.forEach(m => el.messages.append(messageNode(m))); scrollBottom(); }
+  async function renderMessages() { await DuoDB.pruneExpired(); const messages = await DuoDB.getMessages(); el.messages.innerHTML = ''; if (!messages.length) el.messages.innerHTML = '<p class="empty">Messages disappear after 24 hours. Start the conversation when you are connected.</p>'; else messages.forEach(m => el.messages.append(messageNode(m))); scrollBottom(); }
   function scrollBottom() { requestAnimationFrame(() => { el.messages.scrollTop = el.messages.scrollHeight; }); }
   async function saveAndRender(message) { await DuoDB.putMessage(message); const empty = el.messages.querySelector('.empty'); if (empty) empty.remove(); el.messages.append(messageNode(message)); scrollBottom(); }
   async function replaceMessage(id) { const msg = (await DuoDB.getMessages()).find(m => m.id === id); const old = el.messages.querySelector(`[data-id="${CSS.escape(id)}"]`); if (msg && old) old.replaceWith(messageNode(msg)); }
+
+  async function startCloudSync() {
+    cloud?.close(); cloud = null;
+    const config = window.SauMoonFirebaseConfig;
+    if (!config?.projectId || !config?.apiKey || !config?.appId) return;
+    const currentRoom = roomBase;
+    $('cloudStatus').textContent = 'Connecting encrypted cloud sync…';
+    try {
+      const { connectCloud } = await import('./firebase-sync.js');
+      const session = await connectCloud(config, currentRoom, key, DuoCrypto, async (payload, id) => {
+        if (roomBase !== currentRoom || !payload || payload.id !== id || typeof payload.text !== 'string' || payload.text.length > 4000 || !Number.isFinite(payload.time) || expired(payload.time)) return;
+        if ((await DuoDB.getMessages()).some(message => message.id === id)) return;
+        const message = { id, text: payload.text, time: payload.time, mine: false, state: 'delivered', room: currentRoom };
+        await saveAndRender(message);
+        notify(message);
+      }, status => { if (roomBase === currentRoom) $('cloudStatus').textContent = status; });
+      if (roomBase !== currentRoom) { session.close(); return; }
+      cloud = session;
+      for (const message of await DuoDB.getMessages()) {
+        if (message.mine && message.room === currentRoom && !message.file) {
+          try { await cloud.upload(message); } catch (error) { console.warn('Cloud backup:', error); $('cloudStatus').textContent = 'Some messages await cloud backup'; break; }
+        }
+      }
+    } catch (error) {
+      console.warn('Cloud sync:', error);
+      $('cloudStatus').textContent = error.message === 'This cloud room already has two devices.' ? error.message : 'Cloud sync unavailable; local chat still works';
+    }
+  }
 
   let relayConfig;
   function configureRelay() {
@@ -170,16 +199,16 @@
     if (data.type === 'call-offer' && typeof data.token === 'string' && !mediaCall && !pendingCall) { callToken = data.token; await sendEncrypted({ type: 'call-ready', token: data.token }); setTimeout(() => { if (callToken === data.token) callToken = null; }, 30000); }
     if (data.type === 'call-ready' && callReady?.token === data.token) callReady.resolve();
     if (data.type === 'call-end') endCall(false);
-    if (data.type === 'message') { const input = data.message; if (!input || typeof input.id !== 'string' || input.id.length > 100 || typeof input.text !== 'string' || input.text.length > 4000 || !Number.isFinite(input.time) || Math.abs(input.time - Date.now()) > 31536000000) return; const msg = { id: input.id, text: input.text, time: input.time, mine: false, state: 'delivered' }; if (!(await DuoDB.getMessages()).some(m => m.id === msg.id)) { await saveAndRender(msg); notify(msg); } await sendEncrypted({ type: 'receipt', id: msg.id, state: document.visibilityState === 'visible' ? 'read' : 'delivered' }); }
+    if (data.type === 'message') { const input = data.message; if (!input || typeof input.id !== 'string' || input.id.length > 100 || typeof input.text !== 'string' || input.text.length > 4000 || !Number.isFinite(input.time) || expired(input.time) || Math.abs(input.time - Date.now()) > 31536000000) return; const msg = { id: input.id, text: input.text, time: input.time, mine: false, state: 'delivered' }; if (!(await DuoDB.getMessages()).some(m => m.id === msg.id)) { await saveAndRender(msg); notify(msg); } await sendEncrypted({ type: 'receipt', id: msg.id, state: document.visibilityState === 'visible' ? 'read' : 'delivered' }); }
     if (data.type === 'receipt' && ['delivered', 'read'].includes(data.state)) { const current = (await DuoDB.getMessages()).find(m => m.id === data.id && m.mine); if (current && !(current.state === 'read' && data.state === 'delivered')) { await DuoDB.updateState(data.id, data.state); await replaceMessage(data.id); } }
     if (data.type === 'typing') { el.typing.textContent = 'typing…'; clearTimeout(typingTimer); typingTimer = setTimeout(() => el.typing.textContent = '', 1400); }
     if (data.type === 'file-start' && typeof data.id === 'string' && data.id.length <= 100 && typeof data.name === 'string' && data.name.length <= 255 && typeof data.mime === 'string' && data.mime.length <= 100 && Number.isInteger(data.size) && data.size >= 0 && data.size <= MAX_FILE && Number.isFinite(data.time) && Math.abs(data.time - Date.now()) < 31536000000 && Object.keys(receivedFiles).length < 2) receivedFiles[data.id] = { ...data, chunks: [] };
     if (data.type === 'file-chunk' && Object.hasOwn(receivedFiles, data.id)) { const f = receivedFiles[data.id]; if (Number.isInteger(data.index) && data.index >= 0 && data.index < Math.ceil((MAX_FILE * 4 / 3 + 4) / CHUNK_SIZE) && typeof data.chunk === 'string' && data.chunk.length <= CHUNK_SIZE && data.index === f.chunks.length) f.chunks.push(data.chunk); }
-    if (data.type === 'file-end' && Object.hasOwn(receivedFiles, data.id)) { const f = receivedFiles[data.id]; delete receivedFiles[data.id]; const data64 = f.chunks.join(''); const bytes = base64ToBytes(data64); if (bytes.length !== f.size || bytes.length > MAX_FILE) return; const file = { name: f.name, size: f.size, type: f.mime, data: data64 }; const msg = { id: f.id, time: f.time, mine: false, state: 'delivered', file }; if (!(await DuoDB.getMessages()).some(m => m.id === msg.id)) { await saveAndRender(msg); notify(msg); } await sendEncrypted({ type: 'receipt', id: msg.id, state: document.visibilityState === 'visible' ? 'read' : 'delivered' }); }
+    if (data.type === 'file-end' && Object.hasOwn(receivedFiles, data.id)) { const f = receivedFiles[data.id]; delete receivedFiles[data.id]; const data64 = f.chunks.join(''); const bytes = base64ToBytes(data64); if (bytes.length !== f.size || bytes.length > MAX_FILE || expired(f.time)) return; const file = { name: f.name, size: f.size, type: f.mime, data: data64 }; const msg = { id: f.id, time: f.time, mine: false, state: 'delivered', file }; if (!(await DuoDB.getMessages()).some(m => m.id === msg.id)) { await saveAndRender(msg); notify(msg); } await sendEncrypted({ type: 'receipt', id: msg.id, state: document.visibilityState === 'visible' ? 'read' : 'delivered' }); }
   }
   async function flushQueue() { if (!canSend() || flushing) return; flushing = true; try { for (const msg of await DuoDB.getPending()) { if (msg.room !== roomBase) continue; try { await transmit(msg); } catch { break; } } } finally { flushing = false; } }
   async function transmit(msg) { if (msg.file?.data) return sendFile(msg); await sendEncrypted({ type: 'message', message: { ...msg, state: 'sent' } }); }
-  async function sendText(text) { const msg = { id: uid(), text, time: Date.now(), mine: true, state: 'queued', room: roomBase }; await saveAndRender(msg); if (canSend()) try { await transmit(msg); } catch { toast('Message queued until reconnection.'); } }
+  async function sendText(text) { const msg = { id: uid(), text, time: Date.now(), mine: true, state: 'queued', room: roomBase }; await saveAndRender(msg); if (cloud) cloud.upload(msg).catch(error => { console.warn('Cloud backup:', error); $('cloudStatus').textContent = 'Cloud backup pending'; }); if (canSend()) try { await transmit(msg); } catch { toast('Message queued until reconnection.'); } }
   const bytesToBase64 = bytes => { let out = ''; for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(out); };
   const base64ToBytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   async function queueFile(file) { const data = bytesToBase64(new Uint8Array(await file.arrayBuffer())); const msg = { id: uid(), time: Date.now(), mine: true, state: 'queued', room: roomBase, file: { name: file.name, size: file.size, type: file.type || 'application/octet-stream', data } }; await saveAndRender(msg); if (canSend()) try { await transmit(msg); } catch { toast('File queued until reconnection.'); } }
@@ -201,6 +230,8 @@
   $('acceptCall').addEventListener('click', async () => { const call = pendingCall; if (!call) return; $('acceptCall').classList.add('hidden'); try { localStream = await openMedia(callVideo); if (pendingCall !== call) { localStream.getTracks().forEach(track => track.stop()); localStream = null; return; } $('localVideo').srcObject = localStream; $('localVideo').hidden = !callVideo; $('muteCall').classList.remove('hidden'); pendingCall = null; wireCall(call); call.answer(localStream); $('callStatus').textContent = 'Connecting…'; } catch (_) { toast('Microphone or camera permission was denied.'); endCall(true); } });
   function setFile(file) { if (!file) return; if (file.size > MAX_FILE) return toast('Files must be 5 MB or smaller.'); selectedFile = file; el.fileName.textContent = `${file.name} (${Math.ceil(file.size / 1024)} KB)`; el.preview.classList.remove('hidden'); }
   function openChat() { el.connect.classList.add('hidden'); el.chat.classList.remove('hidden'); renderMessages(); }
+  setInterval(() => { if (key) renderMessages().catch(console.warn); }, 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && key) renderMessages().catch(console.warn); });
   async function importChat(file) { try { await DuoDB.restoreBackup(JSON.parse(await file.text()), el.pass.value); await renderMessages(); toast('Chat restored.'); } catch { toast('Cannot restore backup. Check the file and secret code.'); } }
 
   let allowSeparate = false;
@@ -208,7 +239,7 @@
     allowSeparate = separate;
     el.connectBtn.disabled = $('freshChat').disabled = true;
     $('freshChat').hidden = true;
-    try { if (await startConnection()) openChat(); }
+    try { if (await startConnection()) { openChat(); startCloudSync(); } }
     finally { allowSeparate = false; el.connectBtn.disabled = $('freshChat').disabled = false; }
   }
   el.connectBtn.addEventListener('click', () => join(false));
@@ -220,7 +251,7 @@
   $('attachButton').addEventListener('click', () => el.file.click()); el.file.addEventListener('change', () => setFile(el.file.files[0])); $('removeFile').addEventListener('click', () => { selectedFile = null; el.file.value = ''; el.preview.classList.add('hidden'); });
   $('exportButton').addEventListener('click', async () => { try { const backup = await DuoDB.exportBackup(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' })); a.download = 'saumoon-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch { toast('Backup could not be created.'); } });
   $('importButton').addEventListener('click', () => $('importFile').click()); $('importFile').addEventListener('change', () => importChat($('importFile').files[0]));
-  $('clearButton').addEventListener('click', async () => { if (confirm('Delete this local chat history from this device? This cannot be undone.')) { await DuoDB.clearMessages(); await renderMessages(); toast('Local chat cleared.'); } });
+  $('clearButton').addEventListener('click', async () => { if (confirm('Delete local chat history from this device? Cloud copies will sync back while cloud sync is enabled.')) { await DuoDB.clearMessages(); await renderMessages(); toast('Local chat cleared.'); } });
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && canSend()) { for (const m of (await DuoDB.getMessages()).filter(m => !m.mine && m.state === 'delivered')) await sendEncrypted({ type: 'receipt', id: m.id, state: 'read' }); } });
   (async () => { $('ownNumber').value = await DuoDB.getMeta('ownNumber') || ''; $('friendNumber').value = await DuoDB.getMeta('friendNumber') || ''; if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); await renderMessages(); })();
 })();

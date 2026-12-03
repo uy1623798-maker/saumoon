@@ -1,6 +1,7 @@
 /* Small promise-based IndexedDB helpers. Everything here stays in this browser. */
 function createChatStore(DB_NAME) {
   const DB_VERSION = 1, STORE = 'messages', META = 'meta';
+  const MESSAGE_LIFETIME = 24 * 60 * 60 * 1000;
   let database, vaultKey;
   async function rows() { const d = await db(); return new Promise((resolve, reject) => { const r = d.transaction(STORE).objectStore(STORE).getAll(); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); }); }
   function db() {
@@ -39,6 +40,7 @@ function createChatStore(DB_NAME) {
       vaultKey = candidate;
     }),
     exportBackup: async () => {
+      await DuoDB.pruneExpired();
       const { salt } = await DuoDB.getMeta('vault');
       return { format: 'saumyaa-encrypted-v1', salt, payload: await DuoCrypto.encrypt(vaultKey, await DuoDB.getMessages()) };
     },
@@ -59,7 +61,18 @@ function createChatStore(DB_NAME) {
     },
     putMessage: async message => { if (!vaultKey) throw new Error('History is locked'); const encrypted = await DuoCrypto.encrypt(vaultKey, message); return transaction(STORE, 'readwrite', s => s.put({ id: message.id, encrypted })); },
     getMessages: async () => { if (!vaultKey) return []; const messages = []; for (const row of await rows()) messages.push(await DuoCrypto.decrypt(vaultKey, row.encrypted)); return messages.sort((a,b) => a.time - b.time); },
-    getPending: async () => (await DuoDB.getMessages()).filter(m => m.mine && m.state === 'queued'),
+    getPending: async () => (await DuoDB.getMessages()).filter(m => m.mine && m.state === 'queued' && m.time > Date.now() - MESSAGE_LIFETIME),
+    // Remove expired rows from this browser, including old queued messages.
+    pruneExpired: async (now = Date.now()) => {
+      if (!vaultKey) return 0;
+      const expired = [];
+      for (const row of await rows()) {
+        const message = await DuoCrypto.decrypt(vaultKey, row.encrypted);
+        if (!Number.isFinite(message.time) || message.time <= now - MESSAGE_LIFETIME) expired.push(row.id);
+      }
+      if (expired.length) await transaction(STORE, 'readwrite', store => expired.forEach(id => store.delete(id)));
+      return expired.length;
+    },
     updateState: async (id, state) => { const msg = (await DuoDB.getMessages()).find(m => m.id === id); if (msg) { msg.state = state; await DuoDB.putMessage(msg); } return msg; },
     clearMessages: () => transaction(STORE, 'readwrite', s => s.clear()),
     importMessages: async messages => { for (const message of messages) if (message && message.id && message.time) await DuoDB.putMessage(message); },

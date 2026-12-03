@@ -1,0 +1,30 @@
+# SauMoon
+
+SauMoon is a two-person encrypted chat PWA. Each message expires 24 hours after its timestamp. Text messages can sync through Firebase Cloud Firestore when configured. Voice/video calls and files still use PeerJS/WebRTC. The browser also keeps an encrypted local copy in IndexedDB.
+
+## Firebase setup
+
+1. Create a Firebase project at [Firebase Console](https://console.firebase.google.com/). Register a **Web app** and copy its `firebaseConfig` object from Project settings.
+2. In **Authentication → Sign-in method**, enable **Anonymous** authentication. Each browser gets one persistent anonymous user ID. Do not clear browser/site data or use incognito mode after joining a room: a new ID cannot reclaim one of the two room seats automatically.
+3. In **Firestore Database**, create a database in production mode. In **Rules**, replace the default rules with the contents of `firestore.rules` and publish them **before** enabling cloud sync on the site. Never use test mode rules for real chats.
+4. In `firebase-config.js`, replace `null` with the Web app's public config object. Only include fields supplied by Firebase, such as `apiKey`, `authDomain`, `projectId`, and `appId`. Do not put service-account credentials or private keys in this file.
+5. In Firebase Authentication settings, authorize the domain serving this app (`uy1623798-maker.github.io` for the current GitHub Pages site), if it is not already authorized.
+6. Publish the app files. Open the same URL on both devices. Enter the two phone numbers in reverse order and the **same strong shared code** on both devices. One person can use **Generate code**, then share it privately with the other.
+
+The first two anonymous browser IDs to join a room are its only Firestore members. If one device loses its anonymous ID, an owner must reset that room's membership in the Firebase Console after confirming both people; the app deliberately cannot let a third ID take over automatically.
+
+## What gets stored
+
+- **Firebase:** encrypted text message bodies, random IVs, timestamps, room ID, and anonymous sender IDs. The passphrase and plaintext text are never uploaded. Firebase can still see metadata such as message timing and approximate traffic size. A human-chosen weak code can be guessed; use the generated code.
+- **Each browser:** encrypted chat history in IndexedDB. The existing encrypted JSON export remains available.
+- **PeerJS:** connection signaling for live chat and calls. Calls and files are not backed up to Firebase. Firestore documents have a 1 MiB limit, so the app syncs text only.
+
+Cloud sync works when both people are not online at the same time. Live calls and file transfer still need both people online and a working WebRTC connection. **Clear local chat** only deletes the browser copy; cloud messages will sync back. Deleting browser data also removes the anonymous Firebase identity and local history. A forgotten secret code cannot decrypt either local or cloud messages.
+
+## 24-hour deletion
+
+The app removes expired messages and attachments from local IndexedDB on opening, when the tab becomes visible, and about once a minute while open. It does not upload old messages to Firebase or display expired messages received from the cloud. When either member opens the app online, it deletes expired Firestore messages too. **If both devices stay offline or closed, encrypted Firestore documents can remain beyond 24 hours** until one reconnects. Firestore TTL can clean up without a client, but it requires billing and Firebase says TTL deletion is not instantaneous; do not describe it as exact 24-hour server deletion. Previously downloaded JSON backups remain in the user's files until deleted manually.
+
+## Running locally
+
+Serve this folder with an HTTP server, for example `python -m http.server 8000`, then open `http://localhost:8000`. Web Crypto, notifications, microphone, and PWA installation need a secure context; localhost and HTTPS qualify. The published GitHub Pages link uses HTTPS.

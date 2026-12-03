@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function member(room) {
+      return signedIn() && request.auth.uid in get(/databases/$(database)/documents/rooms/$(room)).data.members;
+    }
+    match /rooms/{room} {
+      // A room identifier is derived from both phone numbers and the shared code.
+      // Only the two anonymous browser identities that join first can read messages.
+      allow get: if signedIn();
+      allow list, delete: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members'])
+        && request.resource.data.members == [request.auth.uid];
+      allow update: if signedIn()
+        && resource.data.keys().hasOnly(['members'])
+        && request.resource.data.keys().hasOnly(['members'])
+        && resource.data.members is list
+        && resource.data.members.size() == 1
+        && request.resource.data.members == [resource.data.members[0], request.auth.uid]
+        && request.auth.uid != resource.data.members[0];
+      match /messages/{messageId} {
+        allow get, list: if member(room);
+        allow create: if member(room)
+          && request.resource.data.keys().hasOnly(['from', 'iv', 'data', 'time'])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.iv is string
+          && request.resource.data.iv.size() <= 32
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 20000
+          && request.resource.data.time is int
+          && request.resource.data.time > request.time.toMillis() - 86400000
+          && request.resource.data.time <= request.time.toMillis() + 300000;
+        allow update: if false;
+        allow delete: if member(room)
+          && resource.data.time is int
+          && resource.data.time <= request.time.toMillis() - 86400000;
+      }
+    }
+  }
+}

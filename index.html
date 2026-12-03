@@ -19,7 +19,7 @@
       <div class="card">
         <div class="snack-art" aria-hidden="true"><span class="chip">🥔</span><span class="heart">♥</span><span class="momo">🥟</span></div>
         <h2>Hey, momos <span>♥</span></h2>
-        <p class="hint intro">Your little corner for chats and calls. Enter both numbers and your shared code.</p>
+        <p class="hint intro">Your little corner for chats and calls. Messages disappear after 24 hours. Enter both numbers and your shared code.</p>
         <div class="number-fields"><label>Your number <input id="ownNumber" type="tel" inputmode="numeric" autocomplete="tel" placeholder="Your 10-digit number"></label>
         <label>Friend's number <input id="friendNumber" type="tel" inputmode="numeric" autocomplete="off" placeholder="Their 10-digit number"></label></div>
         <label>Shared secret code <input id="passphrase" type="password" autocomplete="new-password" placeholder="At least 12 characters"><small>One of you can generate a code and share it privately. Both must enter the exact same code.</small></label>
@@ -40,7 +40,7 @@
     </section>
 
     <section id="chatScreen" class="screen chat-screen hidden" aria-label="Chat">
-      <header class="chat-header"><button id="backButton" class="icon-button" aria-label="Connection settings">‹</button><div class="contact"><strong id="contactName">Hey momos <span class="contact-heart">♥</span></strong><span id="connectionStatus">Offline</span><span id="typingStatus" aria-live="polite"></span></div><div class="header-actions"><button id="exportButton" class="icon-button" title="Export chat" aria-label="Export chat">⇩</button><button id="importButton" class="icon-button" title="Import chat" aria-label="Import chat">⇧</button><button id="clearButton" class="icon-button danger" title="Clear local chat" aria-label="Clear local chat">⌫</button><input id="importFile" type="file" accept="application/json" hidden></div></header>
+      <header class="chat-header"><button id="backButton" class="icon-button" aria-label="Connection settings">‹</button><div class="contact"><strong id="contactName">Hey momos <span class="contact-heart">♥</span></strong><span id="connectionStatus">Offline</span><span id="cloudStatus" aria-live="polite"></span><span id="typingStatus" aria-live="polite"></span></div><div class="header-actions"><button id="exportButton" class="icon-button" title="Export chat" aria-label="Export chat">⇩</button><button id="importButton" class="icon-button" title="Import chat" aria-label="Import chat">⇧</button><button id="clearButton" class="icon-button danger" title="Clear local chat" aria-label="Clear local chat">⌫</button><input id="importFile" type="file" accept="application/json" hidden></div></header>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div class="chat-tools"><details class="snack-menu"><summary>🥟 Snack menu · Quick replies</summary><div class="snack-options">
         <button type="button" data-draft="Ek plate momos, do forks? 🥟">🥟 Momo date?</button>
@@ -54,7 +54,7 @@
   </main>
   <div id="toast" class="toast" role="status"></div>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="db.js"></script><script src="crypto.js"></script><script src="app.js"></script>
+  <script src="db.js"></script><script src="crypto.js"></script><script src="firebase-config.js"></script><script src="app.js"></script>
   <script src="install.js"></script>
   <script>if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./sw.js').catch(console.warn);</script>
 </body>
