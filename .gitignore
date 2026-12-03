@@ -1,0 +1,6 @@
+# Never commit Firebase admin credentials or local CLI tokens.
+*service-account*.json
+*adminsdk*.json
+.env
+.env.*
+.firebase/

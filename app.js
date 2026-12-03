@@ -213,7 +213,8 @@
   const base64ToBytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   async function queueFile(file) { const data = bytesToBase64(new Uint8Array(await file.arrayBuffer())); const msg = { id: uid(), time: Date.now(), mine: true, state: 'queued', room: roomBase, file: { name: file.name, size: file.size, type: file.type || 'application/octet-stream', data } }; await saveAndRender(msg); if (canSend()) try { await transmit(msg); } catch { toast('File queued until reconnection.'); } }
   async function sendFile(msg) { const f = msg.file; await sendEncrypted({ type: 'file-start', id: msg.id, messageId: msg.id, name: f.name, size: f.size, mime: f.type, time: msg.time }); for (let i = 0, n = 0; i < f.data.length; i += CHUNK_SIZE, n++) await sendEncrypted({ type: 'file-chunk', id: msg.id, index: n, chunk: f.data.slice(i, i + CHUNK_SIZE) }); await sendEncrypted({ type: 'file-end', id: msg.id, messageId: msg.id, time: msg.time }); }
-  function notify(msg) { if (document.hidden && Notification.permission === 'granted') new Notification('SauMoon', { body: msg.text || `Sent a file: ${msg.file?.name || 'attachment'}` }); }
+  // Keep message text and attachment names out of OS notification history.
+  function notify() { if (document.hidden && Notification.permission === 'granted') new Notification('SauMoon', { body: 'New private message' }); }
   async function openMedia(video) { return navigator.mediaDevices.getUserMedia({ audio: true, video }); }
   function wireCall(call) { mediaCall = call; call.on('stream', stream => { $('remoteVideo').srcObject = stream; $('callStatus').textContent = 'Connected'; }); call.on('close', () => endCall(false)); call.on('error', () => { toast('Call failed. Please try again.'); endCall(false); }); }
   async function startCall(video) {
