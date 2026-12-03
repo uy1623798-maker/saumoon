@@ -13,6 +13,26 @@
     });
   });
   const el = { connect: $('connectScreen'), chat: $('chatScreen'), myId: $('myId'), friendId: $('friendId'), pass: $('passphrase'), connectBtn: $('connectButton'), error: $('connectError'), peerState: $('peerState'), status: $('connectionStatus'), typing: $('typingStatus'), messages: $('messages'), input: $('messageInput'), composer: $('composer'), file: $('fileInput'), preview: $('filePreview'), fileName: $('fileName'), toast: $('toast') };
+  $('generateCode').addEventListener('click', () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const code = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    el.pass.value = code;
+    el.pass.type = 'text';
+    $('showCode').textContent = 'Hide code';
+    $('showCode').setAttribute('aria-pressed', 'true');
+    showError('Share this code privately. Both people must use the same code.');
+  });
+  $('showCode').addEventListener('click', () => {
+    const visible = el.pass.type === 'password';
+    el.pass.type = visible ? 'text' : 'password';
+    $('showCode').textContent = visible ? 'Hide code' : 'Show code';
+    $('showCode').setAttribute('aria-pressed', String(visible));
+  });
+  $('copyCode').addEventListener('click', async () => {
+    if (!el.pass.value) return showError('Generate or enter a code first.');
+    try { await navigator.clipboard.writeText(el.pass.value); showError('Code copied. Share it privately and clear the clipboard afterward.'); }
+    catch { showError('Could not copy. Use Show code to copy it manually.'); }
+  });
   let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, flushing = false, roomBase, peerSlot = 0;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
   const MAX_FILE = 5 * 1024 * 1024, CHUNK_SIZE = 42 * 1024;
