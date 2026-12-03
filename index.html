@@ -19,21 +19,21 @@
       <div class="card">
         <div class="snack-art" aria-hidden="true"><span class="chip">🥔</span><span class="heart">♥</span><span class="momo">🥟</span></div>
         <h2>Hey, momos <span>♥</span></h2>
-        <p class="hint intro">Good chats, favourite snacks &amp; you. Enter your numbers and the same secret code to get started.</p>
-        <label>Your phone number <input id="ownNumber" type="tel" inputmode="numeric" autocomplete="tel" placeholder="Your 10-digit number"></label>
-        <label>Friend's phone number <input id="friendNumber" type="tel" inputmode="numeric" autocomplete="off" placeholder="Friend's 10-digit number"><small>Enter both numbers each time to find your chat. Numbers are not verified by SMS.</small></label>
-        <label>Secret code <input id="passphrase" type="password" autocomplete="new-password" placeholder="Enter your shared secret code"><small>Your first code after this update locks your saved chats and backups. Keep it safe. A forgotten code cannot be reset.</small></label>
-        <details><summary>Private TURN relay (optional)</summary>
+        <p class="hint intro">Your little corner for chats and calls. Enter both numbers and your shared code.</p>
+        <div class="number-fields"><label>Your number <input id="ownNumber" type="tel" inputmode="numeric" autocomplete="tel" placeholder="Your 10-digit number"></label>
+        <label>Friend's number <input id="friendNumber" type="tel" inputmode="numeric" autocomplete="off" placeholder="Their 10-digit number"></label></div>
+        <label>Shared secret code <input id="passphrase" type="password" autocomplete="new-password" placeholder="At least 12 characters"><small>Keep your code safe. It unlocks the chats saved on this phone.</small></label>
+        <details class="relay-settings"><summary>Connection settings</summary>
           <label>Relay URLs (one per line)<textarea id="relayUrls" placeholder="turns:relay.example.com:443?transport=tcp"></textarea></label>
           <label>Temporary TURN username<input id="relayUser" autocomplete="off"></label>
           <label>Temporary TURN password<input id="relayPassword" type="password" autocomplete="off"></label>
           <small>Use temporary client credentials from your relay provider on each phone. Never enter a provider API token.</small>
         </details>
-        <button id="connectButton" class="primary">Start chat</button>
+        <button id="connectButton" class="primary">Start chatting <span aria-hidden="true">→</span></button>
         <button id="installButton" class="install-button" type="button">Install SauMoon</button>
         <p id="installHelp" class="hint hidden">In Chrome, tap ⋮ and choose “Install app” or “Add to Home screen”.</p>
         <p id="connectError" class="error" role="alert"></p>
-        <button id="freshChat" type="button" hidden>Use this code with separate chat history</button>
+        <button id="freshChat" class="fresh-chat" type="button" hidden>Use this code with separate chat history</button>
       </div>
       <div class="connect-footer"><span>Designed by Heart and Founder of WE TAKE FWD ♥</span><button id="themeButton" class="text-button">☾ Dark mode</button></div>
     </section>
