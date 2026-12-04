@@ -1,14 +1,16 @@
 # SauMoon
 
-SauMoon is a two-person encrypted chat PWA. Each message expires 24 hours after its timestamp. Text messages can sync through Firebase Cloud Firestore when configured. Voice/video calls and files still use PeerJS/WebRTC. The browser also keeps an encrypted local copy in IndexedDB.
+SauMoon is a two-person encrypted chat PWA. Each message expires 24 hours after its timestamp. Text messages sync through the configured SauMoon Chat Firebase Cloud Firestore project. Voice/video calls and files still use PeerJS/WebRTC. The browser also keeps an encrypted local copy in IndexedDB.
 
 ## Firebase setup
+
+The published app is configured for the Firebase project `saumoon-chat`. The following steps are for setting up a separate Firebase project or reinstalling the app.
 
 1. Create a Firebase project at [Firebase Console](https://console.firebase.google.com/). Register a **Web app** and copy its `firebaseConfig` object from Project settings.
 2. In **Authentication → Sign-in method**, enable **Anonymous** authentication. Each browser gets one persistent anonymous user ID. Do not clear browser/site data or use incognito mode after joining a room: a new ID cannot reclaim one of the two room seats automatically.
 3. In **Firestore Database**, create a database in production mode. In **Rules**, replace the default rules with the contents of `firestore.rules` and publish them **before** enabling cloud sync on the site. Never use test mode rules for real chats.
    With the Firebase CLI signed in, the same rules can be deployed with `firebase deploy --only firestore:rules --project YOUR_PROJECT_ID` from this folder.
-4. In `firebase-config.js`, replace `null` with the Web app's public config object. Only include fields supplied by Firebase, such as `apiKey`, `authDomain`, `projectId`, and `appId`. Do not put service-account credentials or private keys in this file.
+4. In `firebase-config.js`, replace the public config object with your new Web app's config object. Only include fields supplied by Firebase, such as `apiKey`, `authDomain`, `projectId`, and `appId`. Do not put service-account credentials or private keys in this file.
 5. In Firebase Authentication settings, authorize the domain serving this app (`uy1623798-maker.github.io` for the current GitHub Pages site), if it is not already authorized.
 6. Publish the app files. Open the same URL on both devices. Enter the two phone numbers in reverse order and the **same strong shared code** on both devices. One person can use **Generate code**, then share it privately with the other.
 
