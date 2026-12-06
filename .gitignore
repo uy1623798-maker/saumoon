@@ -4,3 +4,14 @@
 .env
 .env.*
 .firebase/
+android-release/node_modules/
+android-release/PRIVATE-*
+android-release/project/*.keystore
+android-release/project/.gradle/
+android-release/project/build/
+android-release/project/app/build/
+android-release/project/*.apk
+android-release/project/*.aab
+android-release/project/**/build/
+android-release/distribution/
+android-release/bubblewrap-config.json

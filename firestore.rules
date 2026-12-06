@@ -9,7 +9,9 @@ service cloud.firestore {
       // A room identifier is derived from both phone numbers and the shared code.
       // Only the two anonymous browser identities that join first can read messages.
       allow get: if signedIn();
-      allow list, delete: if false;
+      allow list: if false;
+      // Either participant can delete the shared room after clearing its messages.
+      allow delete: if member(room);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['members'])
         && request.resource.data.members == [request.auth.uid];
@@ -33,9 +35,7 @@ service cloud.firestore {
           && request.resource.data.time > request.time.toMillis() - 86400000
           && request.resource.data.time <= request.time.toMillis() + 300000;
         allow update: if false;
-        allow delete: if member(room)
-          && resource.data.time is int
-          && resource.data.time <= request.time.toMillis() - 86400000;
+        allow delete: if member(room);
       }
     }
   }

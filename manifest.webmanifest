@@ -1,7 +1,7 @@
 {
   "name": "SauMoon — private two-person chat",
   "short_name": "SauMoon",
-  "description": "A private peer-to-peer chat for two people.",
+  "description": "Encrypted two-person chat with local history and cloud text sync.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

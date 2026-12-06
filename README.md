@@ -11,7 +11,7 @@ The published app is configured for the Firebase project `saumoon-chat`. The fol
 3. In **Firestore Database**, create a database in production mode. In **Rules**, replace the default rules with the contents of `firestore.rules` and publish them **before** enabling cloud sync on the site. Never use test mode rules for real chats.
    With the Firebase CLI signed in, the same rules can be deployed with `firebase deploy --only firestore:rules --project YOUR_PROJECT_ID` from this folder.
 4. In `firebase-config.js`, replace the public config object with your new Web app's config object. Only include fields supplied by Firebase, such as `apiKey`, `authDomain`, `projectId`, and `appId`. Do not put service-account credentials or private keys in this file.
-5. In Firebase Authentication settings, authorize the domain serving this app (`uy1623798-maker.github.io` for the current GitHub Pages site), if it is not already authorized.
+5. Anonymous sign-in does not use an OAuth redirect. If you later add Google, phone, or another redirect-based sign-in method, add the hosting domain to Firebase Authentication's authorized domains.
 6. Publish the app files. Open the same URL on both devices. Enter the two phone numbers in reverse order and the **same strong shared code** on both devices. One person can use **Generate code**, then share it privately with the other.
 
 The first two anonymous browser IDs to join a room are its only Firestore members. If one device loses its anonymous ID, an owner must reset that room's membership in the Firebase Console after confirming both people; the app deliberately cannot let a third ID take over automatically.
@@ -31,3 +31,7 @@ The app removes expired messages and attachments from local IndexedDB on opening
 ## Running locally
 
 Serve this folder with an HTTP server, for example `python -m http.server 8000`, then open `http://localhost:8000`. Web Crypto, notifications, microphone, and PWA installation need a secure context; localhost and HTTPS qualify. The published GitHub Pages link uses HTTPS.
+
+## Android / Google Play
+
+The Trusted Web Activity Android project, store listing draft, and release instructions are in [android-release/README.md](android-release/README.md). The app also publishes a [privacy policy](privacy.html) and [account deletion page](delete-data.html). The Android app uses the same GitHub Pages origin as the PWA, so existing browser storage can remain available when Chrome provides the Trusted Web Activity.

@@ -60,7 +60,7 @@
     const currentRoom = roomBase;
     $('cloudStatus').textContent = 'Connecting encrypted cloud sync…';
     try {
-      const { connectCloud } = await import('./firebase-sync.js');
+      const { connectCloud } = await import('./firebase-sync.js?v=2');
       const session = await connectCloud(config, currentRoom, key, DuoCrypto, async (payload, id) => {
         if (roomBase !== currentRoom || !payload || payload.id !== id || typeof payload.text !== 'string' || payload.text.length > 4000 || !Number.isFinite(payload.time) || expired(payload.time)) return;
         if ((await DuoDB.getMessages()).some(message => message.id === id)) return;
@@ -253,6 +253,27 @@
   $('exportButton').addEventListener('click', async () => { try { const backup = await DuoDB.exportBackup(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' })); a.download = 'saumoon-encrypted-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch { toast('Backup could not be created.'); } });
   $('importButton').addEventListener('click', () => $('importFile').click()); $('importFile').addEventListener('change', () => importChat($('importFile').files[0]));
   $('clearButton').addEventListener('click', async () => { if (confirm('Delete local chat history from this device? Cloud copies will sync back while cloud sync is enabled.')) { await DuoDB.clearMessages(); await renderMessages(); toast('Local chat cleared.'); } });
+  $('enableNotifications').addEventListener('click', async () => {
+    if (!('Notification' in window)) return toast('Notifications are not supported here.');
+    const permission = await Notification.requestPermission();
+    toast(permission === 'granted' ? 'Notifications enabled while SauMoon is open.' : 'Notifications were not enabled.');
+  });
+  $('deleteAccount').addEventListener('click', async () => {
+    if (!cloud) return toast('Connect to encrypted cloud sync first.');
+    if (!confirm('Permanently delete this Firebase account, the shared cloud chat for BOTH people, and all chat history on this device? This cannot be undone.')) return;
+    const button = $('deleteAccount'); button.disabled = true;
+    try {
+      await cloud.deleteAccountAndRoom();
+      cloud.close(); cloud = null;
+      await DuoDB.clearAllData();
+      peer?.destroy();
+      location.reload();
+    } catch (error) {
+      console.warn('Account deletion:', error);
+      toast('Deletion could not finish. Check internet and retry, or use Delete data for help.');
+      button.disabled = false;
+    }
+  });
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && canSend()) { for (const m of (await DuoDB.getMessages()).filter(m => !m.mine && m.state === 'delivered')) await sendEncrypted({ type: 'receipt', id: m.id, state: 'read' }); } });
-  (async () => { $('ownNumber').value = await DuoDB.getMeta('ownNumber') || ''; $('friendNumber').value = await DuoDB.getMeta('friendNumber') || ''; if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); await renderMessages(); })();
+  (async () => { $('ownNumber').value = await DuoDB.getMeta('ownNumber') || ''; $('friendNumber').value = await DuoDB.getMeta('friendNumber') || ''; await renderMessages(); })();
 })();

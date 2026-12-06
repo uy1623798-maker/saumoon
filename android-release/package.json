@@ -1,0 +1,5 @@
+{
+  "devDependencies": {
+    "@bubblewrap/cli": "^1.28.1"
+  }
+}

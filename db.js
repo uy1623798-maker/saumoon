@@ -75,6 +75,16 @@ function createChatStore(DB_NAME) {
     },
     updateState: async (id, state) => { const msg = (await DuoDB.getMessages()).find(m => m.id === id); if (msg) { msg.state = state; await DuoDB.putMessage(msg); } return msg; },
     clearMessages: () => transaction(STORE, 'readwrite', s => s.clear()),
+    // Account deletion also removes the vault check and settings on this device.
+    clearAllData: async () => {
+      const d = await db();
+      await new Promise((resolve, reject) => {
+        const tx = d.transaction([STORE, META], 'readwrite');
+        tx.objectStore(STORE).clear(); tx.objectStore(META).clear();
+        tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+      });
+      vaultKey = undefined;
+    },
     importMessages: async messages => { for (const message of messages) if (message && message.id && message.time) await DuoDB.putMessage(message); },
     getMeta: async key => { const d = await db(); return new Promise((resolve, reject) => { const r = d.transaction(META).objectStore(META).get(key); r.onsuccess = () => resolve(r.result?.value); r.onerror = () => reject(r.error); }); },
     setMeta: (key, value) => transaction(META, 'readwrite', s => s.put({ key, value }))

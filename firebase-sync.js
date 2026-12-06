@@ -1,10 +1,10 @@
 // Optional encrypted text-message sync. The secret code and plaintext never go to Firebase.
 export async function connectCloud(config, roomId, key, cryptoHelper, onMessage, onStatus) {
   const base = 'https://www.gstatic.com/firebasejs/13.4.0/';
-  const [{ initializeApp, getApps }, { getAuth, signInAnonymously }, firestore] = await Promise.all([
+  const [{ initializeApp, getApps }, { getAuth, signInAnonymously, deleteUser }, firestore] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')
   ]);
-  const { getFirestore, doc, collection, runTransaction, onSnapshot, setDoc, getDoc, deleteDoc } = firestore;
+  const { getFirestore, doc, collection, runTransaction, onSnapshot, setDoc, getDoc, getDocs, deleteDoc } = firestore;
   const app = getApps()[0] || initializeApp(config);
   const auth = getAuth(app);
   const user = auth.currentUser || (await signInAnonymously(auth)).user;
@@ -55,6 +55,19 @@ export async function connectCloud(config, roomId, key, cryptoHelper, onMessage,
       if ((await getDoc(target)).exists()) return;
       const encrypted = await cryptoHelper.encrypt(key, { id: message.id, text: message.text, time: message.time });
       await setDoc(target, { from: user.uid, ...encrypted, time: message.time });
+    },
+    // This deletes the shared cloud conversation for both people, then this browser's
+    // anonymous Firebase identity. Do not clear local data if any cloud step fails.
+    deleteAccountAndRoom: async () => {
+      if ((await getDoc(room)).exists()) {
+        for (;;) {
+          const snapshot = await getDocs(messages);
+          if (snapshot.empty) break;
+          for (const message of snapshot.docs) await deleteDoc(message.ref);
+        }
+        await deleteDoc(room);
+      }
+      await deleteUser(user);
     },
     close: () => { clearInterval(cleanupTimer); unsubscribe(); }
   };

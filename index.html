@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#cb3850">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="manifest" href="manifest.webmanifest?v=4">
+  <link rel="manifest" href="manifest.webmanifest?v=5">
   <link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
   <link rel="apple-touch-icon" href="saumyaa-s-192.png">
   <title>SauMoon — private two-person chat</title>
@@ -36,13 +36,13 @@
         <p id="connectError" class="error" role="alert"></p>
         <button id="freshChat" class="fresh-chat" type="button" hidden>Use this code with separate chat history</button>
       </div>
-      <div class="connect-footer"><span>Designed by Heart and Founder of WE TAKE FWD ♥</span><button id="themeButton" class="text-button">☾ Dark mode</button></div>
+      <div class="connect-footer"><span>Designed by Heart and Founder of WE TAKE FWD ♥</span><a href="privacy.html">Privacy</a><a href="delete-data.html">Delete data</a><button id="themeButton" class="text-button">☾ Dark mode</button></div>
     </section>
 
     <section id="chatScreen" class="screen chat-screen hidden" aria-label="Chat">
       <header class="chat-header"><button id="backButton" class="icon-button" aria-label="Connection settings">‹</button><div class="contact"><strong id="contactName">My favourite person <span class="contact-heart">♥</span></strong><span id="connectionStatus">Offline</span><span id="cloudStatus" aria-live="polite"></span><span id="typingStatus" aria-live="polite"></span></div><div class="header-actions"><button id="exportButton" class="icon-button" title="Export chat" aria-label="Export chat">⇩</button><button id="importButton" class="icon-button" title="Import chat" aria-label="Import chat">⇧</button><button id="clearButton" class="icon-button danger" title="Clear local chat" aria-label="Clear local chat">⌫</button><input id="importFile" type="file" accept="application/json" hidden></div></header>
       <div id="messages" class="messages" aria-live="polite"></div>
-      <div class="chat-tools"><details class="love-menu"><summary>💌 Little love notes · Quick replies</summary><div class="love-options">
+      <div class="chat-tools"><details class="data-menu"><summary>Privacy &amp; data</summary><p>Deleting your account removes the shared cloud chat for both people and all local history on this device. Your friend must reconnect with the same code afterward.</p><a href="privacy.html">Privacy policy</a><a href="delete-data.html">Deletion information</a><button id="enableNotifications" type="button">Enable notifications</button><button id="deleteAccount" type="button">Delete account and shared chat</button></details><details class="love-menu"><summary>💌 Little love notes · Quick replies</summary><div class="love-options">
         <button type="button" data-draft="Tumhari yaad aa rahi hai ♥">♥ Miss you</button>
         <button type="button" data-draft="Aaj tumhari smile ka wait hai ☺">☺ Your smile</button>
         <button type="button" data-draft="Bas tum aur main, aur thodi si baatein 🌙">☾ Just us</button>
@@ -54,7 +54,7 @@
   </main>
   <div id="toast" class="toast" role="status"></div>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="db.js"></script><script src="crypto.js"></script><script src="firebase-config.js?v=2"></script><script src="app.js"></script>
+  <script src="db.js?v=2"></script><script src="crypto.js"></script><script src="firebase-config.js?v=2"></script><script src="app.js?v=2"></script>
   <script src="install.js"></script>
   <script>if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./sw.js').catch(console.warn);</script>
 </body>
