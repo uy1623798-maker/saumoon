@@ -33,7 +33,7 @@
     try { await navigator.clipboard.writeText(el.pass.value); showError('Code copied. Share it privately and clear the clipboard afterward.'); }
     catch { showError('Could not copy. Use Show code to copy it manually.'); }
   });
-  let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, flushing = false, roomBase, peerSlot = 0, cloud;
+  let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, signalRetryTimer, flushing = false, roomBase, peerSlot = 0, cloud;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
   const MAX_FILE = 5 * 1024 * 1024, CHUNK_SIZE = 42 * 1024, MESSAGE_LIFETIME = 24 * 60 * 60 * 1000;
   const expired = time => Number.isFinite(time) && time <= Date.now() - MESSAGE_LIFETIME;
@@ -94,8 +94,11 @@
   function initPeer(slot = 0) {
     if (!window.Peer) { showError('The PeerJS library could not load. Check your internet connection and refresh.'); return; }
     peerSlot = slot;
-    peer = new Peer(`${roomBase}-${slot}`, relayConfig ? { config: relayConfig, debug: 1 } : { debug: 1 });
-    peer.on('open', () => { setStatus('Waiting for your friend…'); if (slot === 1) scheduleReconnect(); });
+    // Bundled PeerJS removes the CDN dependency. Multiple STUN servers improve
+    // direct connections; restrictive networks still need an optional TURN relay.
+    const iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
+    peer = new Peer(`${roomBase}-${slot}`, { config: relayConfig || { iceServers }, debug: 1 });
+    peer.on('open', () => { clearTimeout(signalRetryTimer); setStatus('Waiting for your friend…'); if (slot === 1) scheduleReconnect(); });
     peer.on('connection', async incoming => {
       if (!key && el.pass.value.length >= 6) { try { await prepareKey(); } catch (_) {} }
       if (!key) { incoming.on('open', () => incoming.close()); toast('Incoming connection refused: enter your shared secret first.'); return; }
@@ -134,7 +137,21 @@
       clearTimeout(signalTimer);
       window.removeEventListener('online', restoreSignaling);
     });
-    peer.on('error', err => { console.warn('PeerJS:', err); if (err.type === 'unavailable-id' && slot === 0) { peer.destroy(); initPeer(1); return; } if (err.type === 'unavailable-id') { failConnection('This code already has two people connected.'); return; } if (err.type === 'peer-unavailable') { conn = null; setStatus('Waiting for your friend…'); scheduleReconnect(); return; } showError(`Connection error: ${err.type || err.message}`); setStatus('Offline'); });
+    peer.on('error', err => {
+      console.warn('PeerJS:', err);
+      if (err.type === 'unavailable-id' && slot === 0) { peer.destroy(); initPeer(1); return; }
+      if (err.type === 'unavailable-id') { failConnection('This code already has two people connected.'); return; }
+      if (err.type === 'peer-unavailable') { conn = null; setStatus('Waiting for your friend…'); scheduleReconnect(); return; }
+      // The public signaling service can be briefly unreachable. Keep the chat
+      // open for encrypted cloud text sync, and retry signaling automatically.
+      setStatus('P2P network interrupted — retrying…');
+      clearTimeout(signalRetryTimer);
+      signalRetryTimer = setTimeout(() => {
+        if (!key || peer !== endpoint || conn?.ready) return;
+        endpoint.destroy();
+        initPeer(slot);
+      }, 5000);
+    });
   }
   async function prepareKey() {
     const pass = el.pass.value;
@@ -167,7 +184,7 @@
   async function startConnection() {
     try { configureRelay(); } catch (error) { showError(error.message); return false; }
     showError('');
-    try { if (!window.Peer) throw new Error('Could not load the connection service. Check your internet.'); const normalize = value => { let digits = value.replace(/\D/g, ''); if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2); return digits; }; const own = normalize($('ownNumber').value), friend = normalize($('friendNumber').value); if (!/^[6-9]\d{9}$/.test(own) || !/^[6-9]\d{9}$/.test(friend) || own === friend) throw new Error('Enter two different valid 10-digit Indian phone numbers.'); await prepareKey(); const pair = [own, friend].sort().join(':'); roomBase = await DuoCrypto.roomId(el.pass.value, pair); if (peer) peer.destroy(); clearTimeout(reconnectTimer); conn = null; setStatus('Connecting…'); initPeer(); }
+    try { if (!window.Peer) throw new Error('Connection code could not load. Refresh SauMoon.'); const normalize = value => { let digits = value.replace(/\D/g, ''); if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2); return digits; }; const own = normalize($('ownNumber').value), friend = normalize($('friendNumber').value); if (!/^[6-9]\d{9}$/.test(own) || !/^[6-9]\d{9}$/.test(friend) || own === friend) throw new Error('Enter two different valid 10-digit Indian phone numbers.'); await prepareKey(); const pair = [own, friend].sort().join(':'); roomBase = await DuoCrypto.roomId(el.pass.value, pair); if (peer) peer.destroy(); clearTimeout(reconnectTimer); clearTimeout(signalRetryTimer); conn = null; setStatus('Connecting…'); initPeer(); }
     catch (err) { showError(err.message || 'Could not prepare secure connection.'); return false; }
     return true;
   }
