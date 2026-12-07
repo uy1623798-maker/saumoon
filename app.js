@@ -155,7 +155,7 @@
     // direct connections; restrictive networks still need an optional TURN relay.
     const iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
     peer = new Peer(`${roomBase}-${slot}`, { config: relayConfig || { iceServers }, debug: 1 });
-    peer.on('open', () => { clearTimeout(signalRetryTimer); setStatus('Waiting for your friend…'); if (slot === 1) scheduleReconnect(); });
+    peer.on('open', () => { clearTimeout(signalRetryTimer); if (!canSend()) setStatus('Waiting for your friend…'); if (slot === 1) scheduleReconnect(); });
     peer.on('connection', async incoming => {
       if (!key && el.pass.value.length >= 6) { try { await prepareKey(); } catch (_) {} }
       if (!key) { incoming.on('open', () => incoming.close()); toast('Incoming connection refused: enter your shared secret first.'); return; }
@@ -198,13 +198,16 @@
       console.warn('PeerJS:', err);
       if (err.type === 'unavailable-id' && slot === 0) { peer.destroy(); initPeer(1); return; }
       if (err.type === 'unavailable-id') { failConnection('This code already has two people connected.'); return; }
-      if (err.type === 'peer-unavailable') { conn = null; setStatus('Waiting for your friend…'); scheduleReconnect(); return; }
+      if (err.type === 'peer-unavailable') { if (!canSend()) { setStatus('Waiting for your friend…'); scheduleReconnect(); } return; }
+      // Signaling can drop while the existing WebRTC data channel still works.
+      // Rebuilding the peer in that case would disconnect an active conversation.
+      if (canSend()) { restoreSignaling(); return; }
       // The public signaling service can be briefly unreachable. Keep the chat
       // open for encrypted cloud text sync, and retry signaling automatically.
       setStatus('P2P network interrupted — retrying…');
       clearTimeout(signalRetryTimer);
       signalRetryTimer = setTimeout(() => {
-        if (!key || peer !== endpoint || conn?.ready) return;
+        if (!key || peer !== endpoint || conn?.open) return;
         endpoint.destroy();
         initPeer(slot);
       }, 5000);
@@ -277,7 +280,14 @@
     let incomingQueue = Promise.resolve();
     conn.on('data', packet => { incomingQueue = incomingQueue.then(() => conn === connection ? receivePacket(packet) : undefined).catch(err => console.error('Packet error:', err)); });
     conn.on('close', () => { if (conn === connection) { endCall(false); conn = null; setStatus('Offline — messages will queue'); scheduleReconnect(); } });
-    conn.on('error', () => failConnection('Connection dropped. Your unsent messages are safely queued.'));
+    conn.on('error', error => {
+      console.warn('Data channel:', error);
+      if (conn !== connection) return;
+      connection.close();
+      conn = null;
+      setStatus('Connection interrupted — reconnecting…');
+      scheduleReconnect();
+    });
   }
   function scheduleReconnect() { clearTimeout(reconnectTimer); if (!key || !peer || peer.destroyed || peerSlot !== 1) return; reconnectTimer = setTimeout(() => { if (!conn && peer.open) attachConnection(peer.connect(`${roomBase}-0`, { reliable: true, serialization: 'json' })); else if (!conn) scheduleReconnect(); }, 5000); }
   function failConnection(message) { if (message.includes('secrets do not match')) { key = null; clearTimeout(reconnectTimer); } if (conn) conn.close(); setStatus('Offline'); showError(message); toast(message); }
