@@ -37,11 +37,14 @@
   let cloudRetryTimer, cloudGeneration = 0, cloudAttempt = 0;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
   let outgoingStream, filterSource, filterFrame, activeFilter = 'natural';
+  let faceTracker, faceTrackerLoading, faceMeshScriptLoading, faceLandmarks, faceSeenAt = 0, faceBusy = false, lastFaceCheck = 0;
+  const FACE_EFFECTS = new Set(['crown', 'hearts', 'glasses']);
   const FILTERS = {
     natural: 'none',
     glow: 'brightness(1.13) contrast(1.05) saturate(1.22)',
     dream: 'brightness(1.08) sepia(0.25) saturate(1.35)',
-    mono: 'grayscale(1) contrast(1.12)'
+    mono: 'grayscale(1) contrast(1.12)',
+    crown: 'none', hearts: 'none', glasses: 'none'
   };
   const SESSION_DB = 'saumoon-session-db';
   let activeDbName = 'duochat-local';
@@ -304,6 +307,53 @@
   // Keep message text and attachment names out of OS notification history.
   function notify() { if (document.hidden && Notification.permission === 'granted') new Notification('SauMoon', { body: 'New private message' }); }
   async function openMedia(video) { return navigator.mediaDevices.getUserMedia({ audio: true, video }); }
+  function drawFaceEffect(context, width, height) {
+    if (!FACE_EFFECTS.has(activeFilter) || !faceLandmarks || Date.now() - faceSeenAt > 700) return;
+    const points = faceLandmarks;
+    const xs = points.map(point => point.x * width), ys = points.map(point => point.y * height);
+    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    const size = right - left, middle = (left + right) / 2;
+    const eyeA = points[33], eyeB = points[263];
+    const angle = Math.atan2((eyeB.y - eyeA.y) * height, (eyeB.x - eyeA.x) * width);
+    context.save(); context.filter = 'none'; context.translate(middle, (top + bottom) / 2); context.rotate(angle);
+    context.textAlign = 'center'; context.textBaseline = 'middle';
+    if (activeFilter === 'crown') {
+      context.font = `${Math.round(size * .72)}px system-ui`;
+      context.fillText('👑', 0, -(bottom - top) * .55);
+    } else if (activeFilter === 'hearts') {
+      context.font = `${Math.round(size * .25)}px system-ui`;
+      context.fillText('💗', -size * .42, size * .08);
+      context.fillText('💗', size * .42, size * .08);
+    } else if (activeFilter === 'glasses') {
+      const eyeY = ((eyeA.y + eyeB.y) * height / 2) - (top + bottom) / 2;
+      context.fillStyle = '#252036dc'; context.strokeStyle = '#f7c6d9'; context.lineWidth = Math.max(2, size * .018);
+      for (const x of [-size * .2, size * .2]) {
+        context.beginPath(); context.ellipse(x, eyeY, size * .19, size * .13, 0, 0, Math.PI * 2); context.fill(); context.stroke();
+      }
+      context.beginPath(); context.moveTo(-size * .02, eyeY); context.lineTo(size * .02, eyeY); context.stroke();
+    }
+    context.restore();
+  }
+  async function loadFaceTracker() {
+    if (faceTracker) return faceTracker;
+    if (!faceTrackerLoading) faceTrackerLoading = (async () => {
+      if (!faceMeshScriptLoading) faceMeshScriptLoading = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = './vendor/face-mesh/face_mesh.js';
+        script.onload = resolve; script.onerror = () => reject(new Error('Face tracking could not load'));
+        document.head.append(script);
+      });
+      try { await faceMeshScriptLoading; }
+      catch (error) { faceMeshScriptLoading = null; throw error; }
+      if (!filterSource) return null;
+      const tracker = new window.FaceMesh({ locateFile: file => `./vendor/face-mesh/${file}` });
+      tracker.setOptions({ maxNumFaces: 1, refineLandmarks: false, minDetectionConfidence: .55, minTrackingConfidence: .55 });
+      tracker.onResults(result => { if (faceTracker === tracker) { faceLandmarks = result.multiFaceLandmarks?.[0] || null; faceSeenAt = Date.now(); } });
+      faceTracker = tracker;
+      return tracker;
+    })().finally(() => { faceTrackerLoading = null; });
+    return faceTrackerLoading;
+  }
   // Draw the camera onto a canvas so the filtered frames go over WebRTC too.
   // The original microphone track is reused; it is never saved or processed.
   async function prepareCallStream(video) {
@@ -322,7 +372,22 @@
       const draw = () => {
         if (!filterSource) return;
         context.filter = FILTERS[activeFilter];
-        if (filterSource.readyState >= 2) context.drawImage(filterSource, 0, 0, canvas.width, canvas.height);
+        if (filterSource.readyState >= 2) {
+          context.drawImage(filterSource, 0, 0, canvas.width, canvas.height);
+          drawFaceEffect(context, canvas.width, canvas.height);
+          if (FACE_EFFECTS.has(activeFilter) && faceTracker && !faceBusy && Date.now() - lastFaceCheck > 120) {
+            faceBusy = true; lastFaceCheck = Date.now();
+            faceTracker.send({ image: filterSource }).catch(error => {
+              console.warn('Face tracking:', error); faceLandmarks = null;
+              const failedTracker = faceTracker; faceTracker = null;
+              if (failedTracker) Promise.resolve(failedTracker.close()).catch(console.warn);
+              activeFilter = 'natural';
+              $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.filter === 'natural')));
+              $('filterHint').textContent = 'Face tracking unavailable on this device.';
+            })
+              .finally(() => { faceBusy = false; });
+          }
+        }
         filterFrame = requestAnimationFrame(draw);
       };
       draw();
@@ -339,11 +404,23 @@
       return localStream;
     }
   }
-  $('videoFilters').addEventListener('click', event => {
+  $('videoFilters').addEventListener('click', async event => {
     const button = event.target.closest('[data-filter]');
     if (!button || !Object.hasOwn(FILTERS, button.dataset.filter)) return;
     activeFilter = button.dataset.filter;
     $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    if (FACE_EFFECTS.has(activeFilter) && !faceTracker) {
+      $('filterHint').textContent = 'Loading face effect on this device…';
+      try {
+        await loadFaceTracker();
+        if (filterSource) $('filterHint').textContent = 'Your friend sees this face effect too.';
+      } catch (error) {
+        console.warn('Face effect unavailable:', error);
+        activeFilter = 'natural';
+        $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.filter === 'natural')));
+        $('filterHint').textContent = 'Face effects need an internet connection the first time.';
+      }
+    } else $('filterHint').textContent = 'Your friend sees this filter too.';
   });
   function wireCall(call) { mediaCall = call; call.on('stream', stream => { $('remoteVideo').srcObject = stream; $('callStatus').textContent = 'Connected'; }); call.on('close', () => endCall(false)); call.on('error', () => { toast('Call failed. Please try again.'); endCall(false); }); }
   async function startCall(video) {
@@ -353,7 +430,7 @@
     try { localStream = await openMedia(video); const stream = await prepareCallStream(video); $('localVideo').srcObject = stream; $('localVideo').hidden = !video; $('muteCall').classList.remove('hidden'); const token = uid(); const ready = new Promise((resolve, reject) => { callReady = { token, resolve }; setTimeout(() => reject(new Error('Call timed out')), 10000); }); await sendEncrypted({ type: 'call-offer', token }); await ready; callReady = null; if (!localStream || !canSend()) return; wireCall(peer.call(conn.peer, stream, { metadata: { token, video } })); $('callStatus').textContent = 'Calling…'; }
     catch (error) { toast('Unable to start call. Check microphone and camera permissions.'); endCall(true); }
   }
-  function endCall(tellFriend = true) { if (tellFriend && canSend()) sendEncrypted({ type: 'call-end' }).catch(() => {}); const call = mediaCall || pendingCall; mediaCall = null; pendingCall = null; callToken = null; callReady = null; if (call) call.close(); if (filterFrame) cancelAnimationFrame(filterFrame); filterFrame = null; filterSource?.pause(); filterSource = null; outgoingStream?.getVideoTracks().forEach(track => track.stop()); outgoingStream = null; if (localStream) localStream.getTracks().forEach(track => track.stop()); localStream = null; $('localVideo').srcObject = null; $('remoteVideo').srcObject = null; $('videoFilters').classList.add('hidden'); $('filterHint').classList.add('hidden'); activeFilter = 'natural'; $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.filter === 'natural'))); $('callPanel').classList.add('hidden'); $('acceptCall').classList.add('hidden'); $('muteCall').classList.add('hidden'); $('muteCall').textContent = 'Mute'; }
+  function endCall(tellFriend = true) { if (tellFriend && canSend()) sendEncrypted({ type: 'call-end' }).catch(() => {}); const call = mediaCall || pendingCall; mediaCall = null; pendingCall = null; callToken = null; callReady = null; if (call) call.close(); if (filterFrame) cancelAnimationFrame(filterFrame); filterFrame = null; filterSource?.pause(); filterSource = null; const tracker = faceTracker; faceTracker = null; faceLandmarks = null; faceBusy = false; if (tracker) Promise.resolve(tracker.close()).catch(console.warn); outgoingStream?.getVideoTracks().forEach(track => track.stop()); outgoingStream = null; if (localStream) localStream.getTracks().forEach(track => track.stop()); localStream = null; $('localVideo').srcObject = null; $('remoteVideo').srcObject = null; $('videoFilters').classList.add('hidden'); $('filterHint').classList.add('hidden'); $('filterHint').textContent = 'Your friend sees this filter too.'; activeFilter = 'natural'; $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.filter === 'natural'))); $('callPanel').classList.add('hidden'); $('acceptCall').classList.add('hidden'); $('muteCall').classList.add('hidden'); $('muteCall').textContent = 'Mute'; }
   $('voiceCall').addEventListener('click', () => startCall(false)); $('videoCall').addEventListener('click', () => startCall(true));
   $('endCall').addEventListener('click', () => endCall(true));
   $('muteCall').addEventListener('click', () => { const track = localStream?.getAudioTracks()[0]; if (track) { track.enabled = !track.enabled; $('muteCall').textContent = track.enabled ? 'Mute' : 'Unmute'; } });
