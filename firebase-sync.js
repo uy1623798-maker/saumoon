@@ -1,5 +1,5 @@
 // Optional encrypted text-message sync. The secret code and plaintext never go to Firebase.
-export async function connectCloud(config, roomId, key, cryptoHelper, onMessage, onStatus) {
+export async function connectCloud(config, roomId, key, cryptoHelper, onMessage, onStatus, onDisconnect = () => {}) {
   const base = 'https://www.gstatic.com/firebasejs/13.4.0/';
   const [{ initializeApp, getApps }, { getAuth, signInAnonymously, deleteUser }, firestore] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')
@@ -40,12 +40,15 @@ export async function connectCloud(config, roomId, key, cryptoHelper, onMessage,
       remoteRecords.set(change.doc.id, record.time);
       if (change.type !== 'added' || !Number.isFinite(record.time) || record.time <= Date.now() - lifetime) continue;
       if (record.from === user.uid) continue;
-      cryptoHelper.decrypt(key, record).then(payload => onMessage(payload, change.doc.id))
+      cryptoHelper.decrypt(key, record).then(payload => {
+        if (payload?.id !== change.doc.id || payload.time !== record.time) throw new Error('Message metadata mismatch');
+        return onMessage(payload, change.doc.id);
+      })
         .catch(() => onStatus('Cloud message could not be decrypted.'));
     }
     deleteExpired();
     onStatus('Encrypted cloud sync on');
-  }, error => onStatus(`Cloud sync error: ${error.code || error.message}`));
+  }, error => { onStatus(`Cloud sync interrupted: ${error.code || error.message}`); onDisconnect(error); });
   const cleanupTimer = setInterval(deleteExpired, 60 * 1000);
   return {
     uid: user.uid,

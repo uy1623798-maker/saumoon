@@ -34,6 +34,7 @@
     catch { showError('Could not copy. Use Show code to copy it manually.'); }
   });
   let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, signalRetryTimer, flushing = false, roomBase, peerSlot = 0, cloud;
+  let cloudRetryTimer, cloudGeneration = 0, cloudAttempt = 0;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
   let outgoingStream, filterSource, filterFrame, activeFilter = 'natural';
   const FILTERS = {
@@ -90,32 +91,49 @@
   async function replaceMessage(id) { const msg = (await DuoDB.getMessages()).find(m => m.id === id); const old = el.messages.querySelector(`[data-id="${CSS.escape(id)}"]`); if (msg && old) old.replaceWith(messageNode(msg)); }
 
   async function startCloudSync() {
+    clearTimeout(cloudRetryTimer);
+    const generation = ++cloudGeneration;
     cloud?.close(); cloud = null;
     const config = window.SauMoonFirebaseConfig;
     if (!config?.projectId || !config?.apiKey || !config?.appId) return;
     const currentRoom = roomBase;
     $('cloudStatus').textContent = 'Connecting encrypted cloud sync…';
     try {
-      const { connectCloud } = await import('./firebase-sync.js?v=2');
+      const { connectCloud } = await import('./firebase-sync.js?v=3');
       const session = await connectCloud(config, currentRoom, key, DuoCrypto, async (payload, id) => {
         if (roomBase !== currentRoom || !payload || payload.id !== id || typeof payload.text !== 'string' || payload.text.length > 4000 || !Number.isFinite(payload.time) || expired(payload.time)) return;
         if ((await DuoDB.getMessages()).some(message => message.id === id)) return;
         const message = { id, text: payload.text, time: payload.time, mine: false, state: 'delivered', room: currentRoom };
         await saveAndRender(message);
         notify(message);
-      }, status => { if (roomBase === currentRoom) $('cloudStatus').textContent = status; });
-      if (roomBase !== currentRoom) { session.close(); return; }
+      }, status => { if (roomBase === currentRoom && generation === cloudGeneration) $('cloudStatus').textContent = status; },
+      () => { if (generation === cloudGeneration) { cloud?.close(); cloud = null; scheduleCloudRetry(); } });
+      if (roomBase !== currentRoom || generation !== cloudGeneration) { session.close(); return; }
       cloud = session;
+      cloudAttempt = 0;
       for (const message of await DuoDB.getMessages()) {
         if (message.mine && message.room === currentRoom && !message.file) {
-          try { await cloud.upload(message); } catch (error) { console.warn('Cloud backup:', error); $('cloudStatus').textContent = 'Some messages await cloud backup'; break; }
+          try { await cloud.upload(message); } catch (error) { console.warn('Cloud backup:', error); $('cloudStatus').textContent = 'Cloud backup pending — retrying…'; cloud.close(); cloud = null; scheduleCloudRetry(); break; }
         }
       }
     } catch (error) {
       console.warn('Cloud sync:', error);
-      $('cloudStatus').textContent = error.message === 'This cloud room already has two devices.' ? error.message : 'Cloud sync unavailable; local chat still works';
+      if (generation !== cloudGeneration) return;
+      if (error.message === 'This cloud room already has two devices.') {
+        $('cloudStatus').textContent = error.message;
+      } else {
+        $('cloudStatus').textContent = 'Cloud sync interrupted — retrying…';
+        scheduleCloudRetry();
+      }
     }
   }
+  function scheduleCloudRetry() {
+    clearTimeout(cloudRetryTimer);
+    if (!key || !roomBase) return;
+    const delay = Math.min(60000, 2000 * 2 ** Math.min(cloudAttempt++, 5));
+    cloudRetryTimer = setTimeout(() => { if (navigator.onLine) startCloudSync(); else scheduleCloudRetry(); }, delay);
+  }
+  window.addEventListener('online', () => { if (key && !cloud) startCloudSync(); });
 
   let relayConfig;
   function configureRelay() {
@@ -278,7 +296,7 @@
   }
   async function flushQueue() { if (!canSend() || flushing) return; flushing = true; try { for (const msg of await DuoDB.getPending()) { if (msg.room !== roomBase) continue; try { await transmit(msg); } catch { break; } } } finally { flushing = false; } }
   async function transmit(msg) { if (msg.file?.data) return sendFile(msg); await sendEncrypted({ type: 'message', message: { ...msg, state: 'sent' } }); }
-  async function sendText(text) { const msg = { id: uid(), text, time: Date.now(), mine: true, state: 'queued', room: roomBase }; await saveAndRender(msg); if (cloud) cloud.upload(msg).catch(error => { console.warn('Cloud backup:', error); $('cloudStatus').textContent = 'Cloud backup pending'; }); if (canSend()) try { await transmit(msg); } catch { toast('Message queued until reconnection.'); } }
+  async function sendText(text) { const msg = { id: uid(), text, time: Date.now(), mine: true, state: 'queued', room: roomBase }; await saveAndRender(msg); const session = cloud; if (session) session.upload(msg).catch(error => { console.warn('Cloud backup:', error); if (cloud !== session) return; $('cloudStatus').textContent = 'Cloud backup pending — retrying…'; session.close(); cloud = null; scheduleCloudRetry(); }); if (canSend()) try { await transmit(msg); } catch { toast('Message queued until reconnection.'); } }
   const bytesToBase64 = bytes => { let out = ''; for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(out); };
   const base64ToBytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   async function queueFile(file) { const data = bytesToBase64(new Uint8Array(await file.arrayBuffer())); const msg = { id: uid(), time: Date.now(), mine: true, state: 'queued', room: roomBase, file: { name: file.name, size: file.size, type: file.type || 'application/octet-stream', data } }; await saveAndRender(msg); if (canSend()) try { await transmit(msg); } catch { toast('File queued until reconnection.'); } }
@@ -359,6 +377,7 @@
   $('backButton').addEventListener('click', () => { el.chat.classList.add('hidden'); el.connect.classList.remove('hidden'); $('returnChat').hidden = false; });
   $('returnChat').addEventListener('click', () => openChat());
   $('signOut').addEventListener('click', async () => {
+    ++cloudGeneration; clearTimeout(cloudRetryTimer);
     cloud?.close(); peer?.destroy(); clearTimeout(reconnectTimer); clearTimeout(signalRetryTimer);
     await DuoDB.forgetSession(); localStorage.removeItem(SESSION_DB);
     location.reload();
