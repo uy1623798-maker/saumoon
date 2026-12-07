@@ -19,10 +19,10 @@ The first two anonymous browser IDs to join a room are its only Firestore member
 ## What gets stored
 
 - **Firebase:** encrypted text message bodies, random IVs, timestamps, room ID, and anonymous sender IDs. The passphrase and plaintext text are never uploaded. Firebase can still see metadata such as message timing and approximate traffic size. A human-chosen weak code can be guessed; use the generated code.
-- **Each browser:** encrypted chat history in IndexedDB. The existing encrypted JSON export remains available.
+- **Each browser:** encrypted chat history and a remembered session in IndexedDB. The session uses non-extractable Web Crypto keys; the raw shared code is not stored. Anyone with access to this browser profile can read chats until you use **Sign out on this device**. Signing out keeps encrypted history and requires the code again next time. The existing encrypted JSON export remains available.
 - **PeerJS:** connection signaling for live chat and calls. Calls and files are not backed up to Firebase. Firestore documents have a 1 MiB limit, so the app syncs text only.
 
-Cloud sync works when both people are not online at the same time. Live calls and file transfer still need both people online and a working WebRTC connection. **Clear local chat** only deletes the browser copy; cloud messages will sync back. Deleting browser data also removes the anonymous Firebase identity and local history. A forgotten secret code cannot decrypt either local or cloud messages.
+Cloud sync works when both people are not online at the same time. After the first successful join, reopening the app restores the session and reconnects automatically on that device. Live calls and file transfer still need both people online and a working WebRTC connection. **Clear local chat** only deletes the browser copy; cloud messages will sync back. Deleting browser data also removes the anonymous Firebase identity and local history. A forgotten secret code cannot decrypt a backup or restore a signed-out local chat.
 
 ## 24-hour deletion
 

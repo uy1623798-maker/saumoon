@@ -35,6 +35,8 @@
   });
   let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, signalRetryTimer, flushing = false, roomBase, peerSlot = 0, cloud;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
+  const SESSION_DB = 'saumoon-session-db';
+  let activeDbName = 'duochat-local';
   const MAX_FILE = 5 * 1024 * 1024, CHUNK_SIZE = 42 * 1024, MESSAGE_LIFETIME = 24 * 60 * 60 * 1000;
   const expired = time => Number.isFinite(time) && time <= Date.now() - MESSAGE_LIFETIME;
 
@@ -162,6 +164,7 @@
       try {
         await store.unlock(pass);
         DuoDB = store;
+        activeDbName = 'duochat-local';
       } catch (error) {
         if (error.name !== 'OperationError' && error.message !== 'Wrong local history code') throw error;
         const name = await DuoCrypto.roomId(pass, 'separate-local-history');
@@ -170,6 +173,7 @@
         await separate.unlock(pass);
         localStorage.setItem(name, '1');
         DuoDB = separate;
+        activeDbName = name;
       }
     } catch (error) {
       if (error.name === 'OperationError' || error.message === 'Wrong local history code') {
@@ -184,7 +188,22 @@
   async function startConnection() {
     try { configureRelay(); } catch (error) { showError(error.message); return false; }
     showError('');
-    try { if (!window.Peer) throw new Error('Connection code could not load. Refresh SauMoon.'); const normalize = value => { let digits = value.replace(/\D/g, ''); if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2); return digits; }; const own = normalize($('ownNumber').value), friend = normalize($('friendNumber').value); if (!/^[6-9]\d{9}$/.test(own) || !/^[6-9]\d{9}$/.test(friend) || own === friend) throw new Error('Enter two different valid 10-digit Indian phone numbers.'); await prepareKey(); const pair = [own, friend].sort().join(':'); roomBase = await DuoCrypto.roomId(el.pass.value, pair); if (peer) peer.destroy(); clearTimeout(reconnectTimer); clearTimeout(signalRetryTimer); conn = null; setStatus('Connecting…'); initPeer(); }
+    try {
+      if (!window.Peer) throw new Error('Connection code could not load. Refresh SauMoon.');
+      const normalize = value => { let digits = value.replace(/\D/g, ''); if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2); return digits; };
+      const own = normalize($('ownNumber').value), friend = normalize($('friendNumber').value);
+      if (!/^[6-9]\d{9}$/.test(own) || !/^[6-9]\d{9}$/.test(friend) || own === friend) throw new Error('Enter two different valid 10-digit Indian phone numbers.');
+      await prepareKey();
+      roomBase = await DuoCrypto.roomId(el.pass.value, [own, friend].sort().join(':'));
+      if (peer) peer.destroy();
+      clearTimeout(reconnectTimer); clearTimeout(signalRetryTimer); conn = null;
+      try {
+        await DuoDB.rememberSession({ roomBase, own, friend }, key);
+        localStorage.setItem(SESSION_DB, activeDbName);
+      } catch (error) { console.warn('Remember session:', error); toast('This browser could not remember the session.'); }
+      el.pass.value = '';
+      setStatus('Connecting…'); initPeer();
+    }
     catch (err) { showError(err.message || 'Could not prepare secure connection.'); return false; }
     return true;
   }
@@ -250,7 +269,7 @@
   function openChat() { el.connect.classList.add('hidden'); el.chat.classList.remove('hidden'); renderMessages(); }
   setInterval(() => { if (key) renderMessages().catch(console.warn); }, 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && key) renderMessages().catch(console.warn); });
-  async function importChat(file) { try { await DuoDB.restoreBackup(JSON.parse(await file.text()), el.pass.value); await renderMessages(); toast('Chat restored.'); } catch { toast('Cannot restore backup. Check the file and secret code.'); } }
+  async function importChat(file) { try { const pass = el.pass.value || prompt('Enter the secret code used for this backup:'); if (!pass) return; await DuoDB.restoreBackup(JSON.parse(await file.text()), pass); await renderMessages(); toast('Chat restored.'); } catch { toast('Cannot restore backup. Check the file and secret code.'); } }
 
   let allowSeparate = false;
   async function join(separate) {
@@ -262,7 +281,13 @@
   }
   el.connectBtn.addEventListener('click', () => join(false));
   $('freshChat').addEventListener('click', () => join(true));
-  $('backButton').addEventListener('click', () => { el.chat.classList.add('hidden'); el.connect.classList.remove('hidden'); });
+  $('backButton').addEventListener('click', () => { el.chat.classList.add('hidden'); el.connect.classList.remove('hidden'); $('returnChat').hidden = false; });
+  $('returnChat').addEventListener('click', () => openChat());
+  $('signOut').addEventListener('click', async () => {
+    cloud?.close(); peer?.destroy(); clearTimeout(reconnectTimer); clearTimeout(signalRetryTimer);
+    await DuoDB.forgetSession(); localStorage.removeItem(SESSION_DB);
+    location.reload();
+  });
   $('themeButton').addEventListener('click', () => { document.body.classList.toggle('dark'); $('themeButton').textContent = document.body.classList.contains('dark') ? '☀ Light mode' : '☾ Dark mode'; });
   el.composer.addEventListener('submit', async event => { event.preventDefault(); const text = el.input.value.trim(); if (!text && !selectedFile) return; if (text) { await sendText(text); el.input.value = ''; } if (selectedFile) { const file = selectedFile; selectedFile = null; el.preview.classList.add('hidden'); await queueFile(file); } });
   el.input.addEventListener('input', () => { el.input.style.height = 'auto'; el.input.style.height = `${Math.min(el.input.scrollHeight, 120)}px`; if (canSend() && Date.now() - lastTypingSent > 700) { lastTypingSent = Date.now(); sendEncrypted({ type: 'typing' }).catch(() => {}); } });
@@ -292,5 +317,26 @@
     }
   });
   document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && canSend()) { for (const m of (await DuoDB.getMessages()).filter(m => !m.mine && m.state === 'delivered')) await sendEncrypted({ type: 'receipt', id: m.id, state: 'read' }); } });
-  (async () => { $('ownNumber').value = await DuoDB.getMeta('ownNumber') || ''; $('friendNumber').value = await DuoDB.getMeta('friendNumber') || ''; await renderMessages(); })();
+  (async () => {
+    const savedDb = localStorage.getItem(SESSION_DB);
+    if (savedDb && window.Peer) {
+      try {
+        DuoDB = createChatStore(savedDb);
+        const saved = await DuoDB.restoreSession();
+        if (saved) {
+          activeDbName = savedDb;
+          roomBase = saved.roomBase; key = saved.networkKey;
+          $('ownNumber').value = saved.own || '';
+          $('friendNumber').value = saved.friend || '';
+          openChat(); setStatus('Connecting…'); initPeer(); startCloudSync();
+          return;
+        }
+      } catch (error) { console.warn('Restore session:', error); }
+      localStorage.removeItem(SESSION_DB);
+      DuoDB = createChatStore('duochat-local');
+    }
+    $('ownNumber').value = await DuoDB.getMeta('ownNumber') || '';
+    $('friendNumber').value = await DuoDB.getMeta('friendNumber') || '';
+    await renderMessages();
+  })();
 })();

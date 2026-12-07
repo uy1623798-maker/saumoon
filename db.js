@@ -85,6 +85,27 @@ function createChatStore(DB_NAME) {
       });
       vaultKey = undefined;
     },
+    // CryptoKey objects can be stored by IndexedDB without exposing raw key bytes.
+    // Anyone who can open this browser profile can still use a remembered session.
+    rememberSession: async (details, networkKey) => {
+      if (!vaultKey) throw new Error('History is locked');
+      await DuoDB.setMeta('rememberedSession', {
+        vaultKey, networkKey, payload: await DuoCrypto.encrypt(vaultKey, details)
+      });
+    },
+    restoreSession: async () => {
+      const session = await DuoDB.getMeta('rememberedSession');
+      if (!session?.vaultKey || !session?.networkKey || !session?.payload) return null;
+      const config = await DuoDB.getMeta('vault');
+      if (!config || await DuoCrypto.decrypt(session.vaultKey, config.check) !== 'Saumyaa vault')
+        throw new Error('Saved session cannot unlock history');
+      const details = await DuoCrypto.decrypt(session.vaultKey, session.payload);
+      if (!details || typeof details.roomBase !== 'string' || !/^saumyaa-[a-f0-9]{64}$/.test(details.roomBase))
+        throw new Error('Saved session is invalid');
+      vaultKey = session.vaultKey;
+      return { ...details, networkKey: session.networkKey };
+    },
+    forgetSession: () => transaction(META, 'readwrite', store => store.delete('rememberedSession')),
     importMessages: async messages => { for (const message of messages) if (message && message.id && message.time) await DuoDB.putMessage(message); },
     getMeta: async key => { const d = await db(); return new Promise((resolve, reject) => { const r = d.transaction(META).objectStore(META).get(key); r.onsuccess = () => resolve(r.result?.value); r.onerror = () => reject(r.error); }); },
     setMeta: (key, value) => transaction(META, 'readwrite', s => s.put({ key, value }))
