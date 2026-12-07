@@ -37,11 +37,11 @@
         <p id="connectError" class="error" role="alert"></p>
         <button id="freshChat" class="fresh-chat" type="button" hidden>Use this code with separate chat history</button>
       </div>
-      <div class="connect-footer"><span>Designed by Heart and Founder of WE TAKE FWD ♥</span><a href="privacy.html">Privacy</a><a href="delete-data.html">Delete data</a><button id="themeButton" class="text-button">☾ Dark mode</button></div>
+      <div class="connect-footer"><span>Designed by Heart and Founder of WE TAKE FWD ♥</span><a href="privacy.html">Privacy</a><a href="delete-data.html">Delete data</a><button id="themeButton" class="text-button">☾ Dark mode</button><button class="text-button" type="button" data-update-app>↻ Update app</button></div>
     </section>
 
     <section id="chatScreen" class="screen chat-screen hidden" aria-label="Chat">
-      <header class="chat-header"><button id="backButton" class="icon-button" aria-label="Connection settings">‹</button><div class="contact"><strong id="contactName">My favourite person <span class="contact-heart">♥</span></strong><span id="connectionStatus">Offline</span><span id="cloudStatus" aria-live="polite"></span><span id="typingStatus" aria-live="polite"></span></div><div class="header-actions"><button id="exportButton" class="icon-button" title="Export chat" aria-label="Export chat">⇩</button><button id="importButton" class="icon-button" title="Import chat" aria-label="Import chat">⇧</button><button id="clearButton" class="icon-button danger" title="Clear local chat" aria-label="Clear local chat">⌫</button><input id="importFile" type="file" accept="application/json" hidden></div></header>
+      <header class="chat-header"><button id="backButton" class="icon-button" aria-label="Connection settings">‹</button><div class="contact"><strong id="contactName">My favourite person <span class="contact-heart">♥</span></strong><span id="connectionStatus">Offline</span><span id="cloudStatus" aria-live="polite"></span><span id="typingStatus" aria-live="polite"></span></div><div class="header-actions"><button class="icon-button" type="button" data-update-app title="Update app" aria-label="Update app">↻</button><button id="exportButton" class="icon-button" title="Export chat" aria-label="Export chat">⇩</button><button id="importButton" class="icon-button" title="Import chat" aria-label="Import chat">⇧</button><button id="clearButton" class="icon-button danger" title="Clear local chat" aria-label="Clear local chat">⌫</button><input id="importFile" type="file" accept="application/json" hidden></div></header>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div class="chat-tools"><details class="data-menu"><summary>Privacy &amp; data</summary><p>This device stays signed in until you sign out. Signing out locks the chat here but keeps its history. Deleting your account removes the shared cloud chat for both people and all local history on this device.</p><a href="privacy.html">Privacy policy</a><a href="delete-data.html">Deletion information</a><button id="enableNotifications" type="button">Enable notifications</button><button id="signOut" type="button">Sign out on this device</button><button id="deleteAccount" type="button">Delete account and shared chat</button></details><details class="love-menu"><summary>💌 Little love notes · Quick replies</summary><div class="love-options">
         <button type="button" data-draft="Tumhari yaad aa rahi hai ♥">♥ Miss you</button>
@@ -56,7 +56,7 @@
   <div id="toast" class="toast" role="status"></div>
   <script src="./peerjs.min.js"></script>
   <script src="db.js?v=3"></script><script src="crypto.js"></script><script src="firebase-config.js?v=2"></script><script src="app.js?v=3"></script>
-  <script src="install.js"></script>
+  <script src="install.js?v=2"></script>
   <script>if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./sw.js').catch(console.warn);</script>
 </body>
 </html>
