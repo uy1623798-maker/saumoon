@@ -33,7 +33,7 @@
     try { await navigator.clipboard.writeText(el.pass.value); showError('Code copied. Share it privately and clear the clipboard afterward.'); }
     catch { showError('Could not copy. Use Show code to copy it manually.'); }
   });
-  let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, signalRetryTimer, flushing = false, roomBase, peerSlot = 0, cloud;
+  let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, signalRetryTimer, flushing = false, roomBase, peerSlot = 0, preferredSlot = 0, cloud;
   let cloudRetryTimer, cloudGeneration = 0, cloudAttempt = 0, cloudConnected = false;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
   let outgoingStream, filterSource, filterFrame, activeFilter = 'natural';
@@ -141,7 +141,7 @@
     const delay = Math.min(60000, 2000 * 2 ** Math.min(cloudAttempt++, 5));
     cloudRetryTimer = setTimeout(() => { if (navigator.onLine) startCloudSync(); else scheduleCloudRetry(); }, delay);
   }
-  window.addEventListener('online', () => { if (key && !cloud) startCloudSync(); if (key && (!peer || peer.destroyed)) initPeer(); });
+  window.addEventListener('online', () => { if (key && !cloud) startCloudSync(); if (key && (!peer || peer.destroyed)) initPeer(); else if (key && !conn) scheduleReconnect(); });
 
   let relayConfig;
   function configureRelay() {
@@ -153,7 +153,7 @@
     relayConfig = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' },
       { urls, username: $('relayUser').value.trim(), credential: $('relayPassword').value }] };
   }
-  function initPeer(slot = 0) {
+  function initPeer(slot = preferredSlot) {
     if (!window.Peer) { showError('The PeerJS library could not load. Check your internet connection and refresh.'); return; }
     peerSlot = slot;
     // Bundled PeerJS removes the CDN dependency. Multiple STUN servers improve
@@ -202,9 +202,16 @@
     peer.on('error', err => {
       if (endpoint !== peer) return;
       console.warn('PeerJS:', err);
-      if (err.type === 'unavailable-id' && slot === 0) { peer.destroy(); initPeer(1); return; }
-      if (err.type === 'unavailable-id') { failConnection('This code already has two people connected.'); return; }
-      if (err.type === 'peer-unavailable') { if (!canSend()) { setStatus('Waiting for your friend…'); scheduleReconnect(); } return; }
+      if (err.type === 'unavailable-id' && slot === preferredSlot) { peer.destroy(); initPeer(1 - slot); return; }
+      if (err.type === 'unavailable-id') { failConnection('Both connection slots are busy. Close extra SauMoon tabs on both phones and tap Reconnect calls.'); return; }
+      if (err.type === 'peer-unavailable') {
+        if (!canSend()) {
+          // PeerJS may not emit close for a connection that never opened.
+          const pending = conn; conn = null; pending?.close();
+          setStatus('Waiting for your friend…'); scheduleReconnect();
+        }
+        return;
+      }
       // Signaling can drop while the existing WebRTC data channel still works.
       // Rebuilding the peer in that case would disconnect an active conversation.
       if (canSend()) { restoreSignaling(); return; }
@@ -214,6 +221,7 @@
       clearTimeout(signalRetryTimer);
       signalRetryTimer = setTimeout(() => {
         if (!key || peer !== endpoint || conn?.open) return;
+        const pending = conn; conn = null; pending?.close();
         endpoint.destroy();
         initPeer(slot);
       }, 5000);
@@ -257,6 +265,7 @@
       const normalize = value => { let digits = value.replace(/\D/g, ''); if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2); return digits; };
       const own = normalize($('ownNumber').value), friend = normalize($('friendNumber').value);
       if (!/^[6-9]\d{9}$/.test(own) || !/^[6-9]\d{9}$/.test(friend) || own === friend) throw new Error('Enter two different valid 10-digit Indian phone numbers.');
+      preferredSlot = own < friend ? 0 : 1;
       await prepareKey();
       roomBase = await DuoCrypto.roomId(el.pass.value, [own, friend].sort().join(':'));
       if (peer) peer.destroy();
@@ -295,7 +304,15 @@
       scheduleReconnect();
     });
   }
-  function scheduleReconnect() { clearTimeout(reconnectTimer); if (!key || !peer || peer.destroyed || peerSlot !== 1) return; reconnectTimer = setTimeout(() => { if (!conn && peer.open) attachConnection(peer.connect(`${roomBase}-0`, { reliable: true, serialization: 'json' })); else if (!conn) scheduleReconnect(); }, 5000); }
+  function scheduleReconnect() {
+    clearTimeout(reconnectTimer);
+    if (!key || !peer || peer.destroyed || peerSlot !== 1 || conn?.open) return;
+    reconnectTimer = setTimeout(() => {
+      if (conn || !peer?.open) { if (!conn) scheduleReconnect(); return; }
+      try { attachConnection(peer.connect(`${roomBase}-0`, { reliable: true, serialization: 'json' })); }
+      catch (error) { console.warn('Reconnect:', error); scheduleReconnect(); }
+    }, 2500);
+  }
   function failConnection(message) { if (message.includes('secrets do not match')) { key = null; clearTimeout(reconnectTimer); } if (conn) conn.close(); setStatus('Offline'); showError(message); toast(message); }
   async function sendEncrypted(payload) { if (!conn?.open || !key) throw new Error('Not connected'); conn.send(await DuoCrypto.encrypt(key, payload)); }
   async function receivePacket(packet) {
@@ -468,7 +485,12 @@
   function setFile(file) { if (!file) return; if (file.size > MAX_FILE) return toast('Files must be 5 MB or smaller.'); selectedFile = file; el.fileName.textContent = `${file.name} (${Math.ceil(file.size / 1024)} KB)`; el.preview.classList.remove('hidden'); }
   function openChat() { el.connect.classList.add('hidden'); el.chat.classList.remove('hidden'); renderMessages(); }
   setInterval(() => { if (key) renderMessages().catch(console.warn); }, 60 * 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && key) renderMessages().catch(console.warn); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !key) return;
+    renderMessages().catch(console.warn);
+    if (!conn) scheduleReconnect();
+    if (peer?.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch (error) { console.warn('Signaling reconnect:', error); } }
+  });
   async function importChat(file) { try { const pass = el.pass.value || prompt('Enter the secret code used for this backup:'); if (!pass) return; await DuoDB.restoreBackup(JSON.parse(await file.text()), pass); await renderMessages(); toast('Chat restored.'); } catch { toast('Cannot restore backup. Check the file and secret code.'); } }
 
   let allowSeparate = false;
@@ -533,6 +555,7 @@
         if (saved) {
           activeDbName = savedDb;
           roomBase = saved.roomBase; key = saved.networkKey;
+          preferredSlot = saved.own < saved.friend ? 0 : 1;
           $('ownNumber').value = saved.own || '';
           $('friendNumber').value = saved.friend || '';
           openChat(); setStatus('Connecting…'); initPeer(); startCloudSync();
