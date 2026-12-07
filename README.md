@@ -1,6 +1,6 @@
 # SauMoon
 
-SauMoon is a two-person encrypted chat PWA. Each message expires 24 hours after its timestamp. Text messages sync through the configured SauMoon Chat Firebase Cloud Firestore project. Voice/video calls and files still use PeerJS/WebRTC. The browser also keeps an encrypted local copy in IndexedDB.
+SauMoon is a two-person encrypted chat PWA. Each message expires 24 hours after its timestamp. Text messages sync through the configured SauMoon Chat Firebase Cloud Firestore project. Voice/video calls and files still use PeerJS/WebRTC. During video calls, choose Natural, Glow, Dream, or Mono to change the camera video sent to your friend. If the browser cannot process video filters, the call continues with the unfiltered camera. The browser also keeps an encrypted local copy in IndexedDB.
 
 ## Firebase setup
 

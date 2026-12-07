@@ -35,6 +35,13 @@
   });
   let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, signalRetryTimer, flushing = false, roomBase, peerSlot = 0, cloud;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
+  let outgoingStream, filterSource, filterFrame, activeFilter = 'natural';
+  const FILTERS = {
+    natural: 'none',
+    glow: 'brightness(1.13) contrast(1.05) saturate(1.22)',
+    dream: 'brightness(1.08) sepia(0.25) saturate(1.35)',
+    mono: 'grayscale(1) contrast(1.12)'
+  };
   const SESSION_DB = 'saumoon-session-db';
   let activeDbName = 'duochat-local';
   const MAX_FILE = 5 * 1024 * 1024, CHUNK_SIZE = 42 * 1024, MESSAGE_LIFETIME = 24 * 60 * 60 * 1000;
@@ -279,19 +286,60 @@
   // Keep message text and attachment names out of OS notification history.
   function notify() { if (document.hidden && Notification.permission === 'granted') new Notification('SauMoon', { body: 'New private message' }); }
   async function openMedia(video) { return navigator.mediaDevices.getUserMedia({ audio: true, video }); }
+  // Draw the camera onto a canvas so the filtered frames go over WebRTC too.
+  // The original microphone track is reused; it is never saved or processed.
+  async function prepareCallStream(video) {
+    if (!video) return localStream;
+    try {
+      filterSource = document.createElement('video');
+      filterSource.muted = true;
+      filterSource.playsInline = true;
+      filterSource.srcObject = localStream;
+      await filterSource.play();
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(filterSource.videoWidth || 640, 640);
+      canvas.height = Math.round(canvas.width * (filterSource.videoHeight || 480) / (filterSource.videoWidth || 640));
+      const context = canvas.getContext('2d', { alpha: false });
+      if (!context || !canvas.captureStream) throw new Error('Canvas video unavailable');
+      const draw = () => {
+        if (!filterSource) return;
+        context.filter = FILTERS[activeFilter];
+        if (filterSource.readyState >= 2) context.drawImage(filterSource, 0, 0, canvas.width, canvas.height);
+        filterFrame = requestAnimationFrame(draw);
+      };
+      draw();
+      const canvasStream = canvas.captureStream(20);
+      outgoingStream = new MediaStream([...canvasStream.getVideoTracks(), ...localStream.getAudioTracks()]);
+      $('videoFilters').classList.remove('hidden');
+      $('filterHint').classList.remove('hidden');
+      return outgoingStream;
+    } catch (error) {
+      console.warn('Video filters unavailable:', error);
+      filterSource?.pause(); filterSource = null;
+      $('videoFilters').classList.add('hidden');
+      $('filterHint').classList.add('hidden');
+      return localStream;
+    }
+  }
+  $('videoFilters').addEventListener('click', event => {
+    const button = event.target.closest('[data-filter]');
+    if (!button || !Object.hasOwn(FILTERS, button.dataset.filter)) return;
+    activeFilter = button.dataset.filter;
+    $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  });
   function wireCall(call) { mediaCall = call; call.on('stream', stream => { $('remoteVideo').srcObject = stream; $('callStatus').textContent = 'Connected'; }); call.on('close', () => endCall(false)); call.on('error', () => { toast('Call failed. Please try again.'); endCall(false); }); }
   async function startCall(video) {
     if (!canSend()) return toast('Connect to your friend before calling.');
     if (mediaCall || pendingCall) return;
     $('callPanel').classList.remove('hidden'); $('callStatus').textContent = 'Allow microphone' + (video ? ' and camera' : '') + ' access…';
-    try { localStream = await openMedia(video); $('localVideo').srcObject = localStream; $('localVideo').hidden = !video; $('muteCall').classList.remove('hidden'); const token = uid(); const ready = new Promise((resolve, reject) => { callReady = { token, resolve }; setTimeout(() => reject(new Error('Call timed out')), 10000); }); await sendEncrypted({ type: 'call-offer', token }); await ready; callReady = null; if (!localStream || !canSend()) return; wireCall(peer.call(conn.peer, localStream, { metadata: { token, video } })); $('callStatus').textContent = 'Calling…'; }
+    try { localStream = await openMedia(video); const stream = await prepareCallStream(video); $('localVideo').srcObject = stream; $('localVideo').hidden = !video; $('muteCall').classList.remove('hidden'); const token = uid(); const ready = new Promise((resolve, reject) => { callReady = { token, resolve }; setTimeout(() => reject(new Error('Call timed out')), 10000); }); await sendEncrypted({ type: 'call-offer', token }); await ready; callReady = null; if (!localStream || !canSend()) return; wireCall(peer.call(conn.peer, stream, { metadata: { token, video } })); $('callStatus').textContent = 'Calling…'; }
     catch (error) { toast('Unable to start call. Check microphone and camera permissions.'); endCall(true); }
   }
-  function endCall(tellFriend = true) { if (tellFriend && canSend()) sendEncrypted({ type: 'call-end' }).catch(() => {}); const call = mediaCall || pendingCall; mediaCall = null; pendingCall = null; callToken = null; callReady = null; if (call) call.close(); if (localStream) localStream.getTracks().forEach(track => track.stop()); localStream = null; $('localVideo').srcObject = null; $('remoteVideo').srcObject = null; $('callPanel').classList.add('hidden'); $('acceptCall').classList.add('hidden'); $('muteCall').classList.add('hidden'); $('muteCall').textContent = 'Mute'; }
+  function endCall(tellFriend = true) { if (tellFriend && canSend()) sendEncrypted({ type: 'call-end' }).catch(() => {}); const call = mediaCall || pendingCall; mediaCall = null; pendingCall = null; callToken = null; callReady = null; if (call) call.close(); if (filterFrame) cancelAnimationFrame(filterFrame); filterFrame = null; filterSource?.pause(); filterSource = null; outgoingStream?.getVideoTracks().forEach(track => track.stop()); outgoingStream = null; if (localStream) localStream.getTracks().forEach(track => track.stop()); localStream = null; $('localVideo').srcObject = null; $('remoteVideo').srcObject = null; $('videoFilters').classList.add('hidden'); $('filterHint').classList.add('hidden'); activeFilter = 'natural'; $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.filter === 'natural'))); $('callPanel').classList.add('hidden'); $('acceptCall').classList.add('hidden'); $('muteCall').classList.add('hidden'); $('muteCall').textContent = 'Mute'; }
   $('voiceCall').addEventListener('click', () => startCall(false)); $('videoCall').addEventListener('click', () => startCall(true));
   $('endCall').addEventListener('click', () => endCall(true));
   $('muteCall').addEventListener('click', () => { const track = localStream?.getAudioTracks()[0]; if (track) { track.enabled = !track.enabled; $('muteCall').textContent = track.enabled ? 'Mute' : 'Unmute'; } });
-  $('acceptCall').addEventListener('click', async () => { const call = pendingCall; if (!call) return; $('acceptCall').classList.add('hidden'); try { localStream = await openMedia(callVideo); if (pendingCall !== call) { localStream.getTracks().forEach(track => track.stop()); localStream = null; return; } $('localVideo').srcObject = localStream; $('localVideo').hidden = !callVideo; $('muteCall').classList.remove('hidden'); pendingCall = null; wireCall(call); call.answer(localStream); $('callStatus').textContent = 'Connecting…'; } catch (_) { toast('Microphone or camera permission was denied.'); endCall(true); } });
+  $('acceptCall').addEventListener('click', async () => { const call = pendingCall; if (!call) return; $('acceptCall').classList.add('hidden'); try { localStream = await openMedia(callVideo); if (pendingCall !== call) { localStream.getTracks().forEach(track => track.stop()); localStream = null; return; } const stream = await prepareCallStream(callVideo); $('localVideo').srcObject = stream; $('localVideo').hidden = !callVideo; $('muteCall').classList.remove('hidden'); pendingCall = null; wireCall(call); call.answer(stream); $('callStatus').textContent = 'Connecting…'; } catch (_) { toast('Microphone or camera permission was denied.'); endCall(true); } });
   function setFile(file) { if (!file) return; if (file.size > MAX_FILE) return toast('Files must be 5 MB or smaller.'); selectedFile = file; el.fileName.textContent = `${file.name} (${Math.ceil(file.size / 1024)} KB)`; el.preview.classList.remove('hidden'); }
   function openChat() { el.connect.classList.add('hidden'); el.chat.classList.remove('hidden'); renderMessages(); }
   setInterval(() => { if (key) renderMessages().catch(console.warn); }, 60 * 1000);
