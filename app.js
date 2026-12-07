@@ -34,7 +34,7 @@
     catch { showError('Could not copy. Use Show code to copy it manually.'); }
   });
   let peer, conn, key, typingTimer, selectedFile, lastTypingSent = 0, receivedFiles = Object.create(null), reconnectTimer, signalRetryTimer, flushing = false, roomBase, peerSlot = 0, cloud;
-  let cloudRetryTimer, cloudGeneration = 0, cloudAttempt = 0;
+  let cloudRetryTimer, cloudGeneration = 0, cloudAttempt = 0, cloudConnected = false;
   let mediaCall, localStream, pendingCall, callToken, callVideo = false, callReady;
   let outgoingStream, filterSource, filterFrame, activeFilter = 'natural';
   let faceTracker, faceTrackerLoading, faceMeshScriptLoading, faceLandmarks, faceSeenAt = 0, faceBusy = false, lastFaceCheck = 0;
@@ -61,7 +61,11 @@
   ];
   let starterIndex = Math.floor(Math.random() * starters.length);
   function toast(text) { el.toast.textContent = text; el.toast.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.toast.classList.remove('show'), 2600); }
-  function setStatus(text, online = false) { el.status.textContent = text; el.status.style.color = online ? '#169c5a' : ''; }
+  // Cloud text sync and the direct WebRTC link have independent availability.
+  function setStatus(text, online = false) {
+    el.status.textContent = online ? 'Calls connected' : cloudConnected && /Offline|Waiting|interrupted|timed out|connecting/i.test(text) ? 'Text sync on · calls connecting' : text;
+    el.status.style.color = online || cloudConnected ? '#169c5a' : '';
+  }
   function canSend() { return conn?.open && conn.ready && key; }
   function showError(message) { el.error.textContent = message; }
   function formatTime(time) { return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(time)); }
@@ -96,7 +100,7 @@
   async function startCloudSync() {
     clearTimeout(cloudRetryTimer);
     const generation = ++cloudGeneration;
-    cloud?.close(); cloud = null;
+    cloud?.close(); cloud = null; cloudConnected = false;
     const config = window.SauMoonFirebaseConfig;
     if (!config?.projectId || !config?.apiKey || !config?.appId) return;
     const currentRoom = roomBase;
@@ -109,19 +113,20 @@
         const message = { id, text: payload.text, time: payload.time, mine: false, state: 'delivered', room: currentRoom };
         await saveAndRender(message);
         notify(message);
-      }, status => { if (roomBase === currentRoom && generation === cloudGeneration) $('cloudStatus').textContent = status; },
-      () => { if (generation === cloudGeneration) { cloud?.close(); cloud = null; scheduleCloudRetry(); } });
+      }, status => { if (roomBase === currentRoom && generation === cloudGeneration) { cloudConnected = status === 'Encrypted cloud sync on'; $('cloudStatus').textContent = status; if (!canSend()) setStatus('Calls connecting…'); } },
+      () => { if (generation === cloudGeneration) { cloud?.close(); cloud = null; cloudConnected = false; setStatus('Calls connecting…'); scheduleCloudRetry(); } });
       if (roomBase !== currentRoom || generation !== cloudGeneration) { session.close(); return; }
       cloud = session;
       cloudAttempt = 0;
       for (const message of await DuoDB.getMessages()) {
         if (message.mine && message.room === currentRoom && !message.file) {
-          try { await cloud.upload(message); } catch (error) { console.warn('Cloud backup:', error); $('cloudStatus').textContent = 'Cloud backup pending — retrying…'; cloud.close(); cloud = null; scheduleCloudRetry(); break; }
+          try { await cloud.upload(message); } catch (error) { console.warn('Cloud backup:', error); $('cloudStatus').textContent = 'Cloud backup pending — retrying…'; cloud.close(); cloud = null; cloudConnected = false; scheduleCloudRetry(); break; }
         }
       }
     } catch (error) {
       console.warn('Cloud sync:', error);
       if (generation !== cloudGeneration) return;
+      cloudConnected = false;
       if (error.message === 'This cloud room already has two devices.') {
         $('cloudStatus').textContent = error.message;
       } else {
@@ -136,7 +141,7 @@
     const delay = Math.min(60000, 2000 * 2 ** Math.min(cloudAttempt++, 5));
     cloudRetryTimer = setTimeout(() => { if (navigator.onLine) startCloudSync(); else scheduleCloudRetry(); }, delay);
   }
-  window.addEventListener('online', () => { if (key && !cloud) startCloudSync(); });
+  window.addEventListener('online', () => { if (key && !cloud) startCloudSync(); if (key && (!peer || peer.destroyed)) initPeer(); });
 
   let relayConfig;
   function configureRelay() {
@@ -155,7 +160,7 @@
     // direct connections; restrictive networks still need an optional TURN relay.
     const iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
     peer = new Peer(`${roomBase}-${slot}`, { config: relayConfig || { iceServers }, debug: 1 });
-    peer.on('open', () => { clearTimeout(signalRetryTimer); if (!canSend()) setStatus('Waiting for your friend…'); if (slot === 1) scheduleReconnect(); });
+    peer.on('open', () => { if (endpoint !== peer) return; clearTimeout(signalRetryTimer); if (!canSend()) setStatus('Waiting for your friend…'); if (slot === 1) scheduleReconnect(); });
     peer.on('connection', async incoming => {
       if (!key && el.pass.value.length >= 6) { try { await prepareKey(); } catch (_) {} }
       if (!key) { incoming.on('open', () => incoming.close()); toast('Incoming connection refused: enter your shared secret first.'); return; }
@@ -195,6 +200,7 @@
       window.removeEventListener('online', restoreSignaling);
     });
     peer.on('error', err => {
+      if (endpoint !== peer) return;
       console.warn('PeerJS:', err);
       if (err.type === 'unavailable-id' && slot === 0) { peer.destroy(); initPeer(1); return; }
       if (err.type === 'unavailable-id') { failConnection('This code already has two people connected.'); return; }
@@ -432,16 +438,30 @@
       }
     } else $('filterHint').textContent = 'Your friend sees this filter too.';
   });
-  function wireCall(call) { mediaCall = call; call.on('stream', stream => { $('remoteVideo').srcObject = stream; $('callStatus').textContent = 'Connected'; }); call.on('close', () => endCall(false)); call.on('error', () => { toast('Call failed. Please try again.'); endCall(false); }); }
+  function wireCall(call) {
+    mediaCall = call;
+    const timeout = setTimeout(() => { if (mediaCall === call && !$('remoteVideo').srcObject) { toast('Call could not connect. Try a TURN relay in Connection settings.'); endCall(false); } }, 30000);
+    call.on('stream', stream => { clearTimeout(timeout); $('remoteVideo').srcObject = stream; $('callStatus').textContent = 'Connected'; });
+    call.on('close', () => { clearTimeout(timeout); endCall(false); });
+    call.on('error', error => { clearTimeout(timeout); console.warn('Call:', error); toast('Call failed. Try a TURN relay in Connection settings.'); endCall(false); });
+  }
   async function startCall(video) {
-    if (!canSend()) return toast('Connect to your friend before calling.');
+    if (!canSend()) return toast('Calls need a direct link. Tap Reconnect calls, then try again.');
     if (mediaCall || pendingCall) return;
     $('callPanel').classList.remove('hidden'); $('callStatus').textContent = 'Allow microphone' + (video ? ' and camera' : '') + ' access…';
-    try { localStream = await openMedia(video); const stream = await prepareCallStream(video); $('localVideo').srcObject = stream; $('localVideo').hidden = !video; $('muteCall').classList.remove('hidden'); const token = uid(); const ready = new Promise((resolve, reject) => { callReady = { token, resolve }; setTimeout(() => reject(new Error('Call timed out')), 10000); }); await sendEncrypted({ type: 'call-offer', token }); await ready; callReady = null; if (!localStream || !canSend()) return; wireCall(peer.call(conn.peer, stream, { metadata: { token, video } })); $('callStatus').textContent = 'Calling…'; }
-    catch (error) { toast('Unable to start call. Check microphone and camera permissions.'); endCall(true); }
+    try { localStream = await openMedia(video); const stream = await prepareCallStream(video); $('localVideo').srcObject = stream; $('localVideo').hidden = !video; $('muteCall').classList.remove('hidden'); const token = uid(); const ready = new Promise((resolve, reject) => { callReady = { token, resolve }; setTimeout(() => reject(new Error('Call timed out')), 20000); }); await sendEncrypted({ type: 'call-offer', token }); await ready; callReady = null; if (!localStream || !canSend()) return; wireCall(peer.call(conn.peer, stream, { metadata: { token, video } })); $('callStatus').textContent = 'Calling…'; }
+    catch (error) { console.warn('Start call:', error); toast(error.name === 'NotAllowedError' ? 'Allow camera and microphone access in Chrome.' : 'Call could not connect. Reconnect calls or set up TURN.'); endCall(true); }
   }
   function endCall(tellFriend = true) { if (tellFriend && canSend()) sendEncrypted({ type: 'call-end' }).catch(() => {}); const call = mediaCall || pendingCall; mediaCall = null; pendingCall = null; callToken = null; callReady = null; if (call) call.close(); if (filterFrame) cancelAnimationFrame(filterFrame); filterFrame = null; filterSource?.pause(); filterSource = null; const tracker = faceTracker; faceTracker = null; faceLandmarks = null; faceBusy = false; if (tracker) Promise.resolve(tracker.close()).catch(console.warn); outgoingStream?.getVideoTracks().forEach(track => track.stop()); outgoingStream = null; if (localStream) localStream.getTracks().forEach(track => track.stop()); localStream = null; $('localVideo').srcObject = null; $('remoteVideo').srcObject = null; $('videoFilters').classList.add('hidden'); $('filterHint').classList.add('hidden'); $('filterHint').textContent = 'Your friend sees this filter too.'; activeFilter = 'natural'; $('videoFilters').querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.filter === 'natural'))); $('callPanel').classList.add('hidden'); $('acceptCall').classList.add('hidden'); $('muteCall').classList.add('hidden'); $('muteCall').textContent = 'Mute'; }
   $('voiceCall').addEventListener('click', () => startCall(false)); $('videoCall').addEventListener('click', () => startCall(true));
+  $('reconnectCalls').addEventListener('click', () => {
+    if (!key || !roomBase) return;
+    endCall(false);
+    clearTimeout(reconnectTimer); clearTimeout(signalRetryTimer);
+    const old = peer; peer = null; conn = null; old?.destroy();
+    setStatus('Connecting calls…'); initPeer();
+    toast('Reconnecting direct link. Both people should keep SauMoon open.');
+  });
   $('endCall').addEventListener('click', () => endCall(true));
   $('muteCall').addEventListener('click', () => { const track = localStream?.getAudioTracks()[0]; if (track) { track.enabled = !track.enabled; $('muteCall').textContent = track.enabled ? 'Mute' : 'Unmute'; } });
   $('acceptCall').addEventListener('click', async () => { const call = pendingCall; if (!call) return; $('acceptCall').classList.add('hidden'); try { localStream = await openMedia(callVideo); if (pendingCall !== call) { localStream.getTracks().forEach(track => track.stop()); localStream = null; return; } const stream = await prepareCallStream(callVideo); $('localVideo').srcObject = stream; $('localVideo').hidden = !callVideo; $('muteCall').classList.remove('hidden'); pendingCall = null; wireCall(call); call.answer(stream); $('callStatus').textContent = 'Connecting…'; } catch (_) { toast('Microphone or camera permission was denied.'); endCall(true); } });
