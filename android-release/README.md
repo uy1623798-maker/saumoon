@@ -2,6 +2,12 @@
 
 This folder contains a Bubblewrap Trusted Web Activity wrapper for the live SauMoon PWA. Package ID: `com.wetakefwd.saumoon`; version code `1`; target API `36`.
 
+## How updates reach users
+
+- Chat UI, JavaScript, CSS, and Firebase client changes are web updates. Publish them to the **original** `saumyaa-chat-pwa` GitHub Pages repository, because this Android wrapper opens that URL. SauMoon checks for a new service worker on launch and when it returns to the foreground. New web files load on the next app launch; the in-app **Update app** button can check immediately. This does not require a new Play release.
+- Android wrapper changes (package code, permissions, icons/splash in the APK, launch URL, or target SDK) require a new signed AAB uploaded to the **same Play Console app**. Increase `versionCode` in `project/app/build.gradle` for every Play release, then submit the release for Google Play review. Google Play installs approved updates according to each user's Play Store auto-update setting. A website update cannot change the installed Android wrapper.
+- Keep both GitHub Pages repositories in sync if you want the preferred `saumoon` browser link to show the same web version.
+
 ## Local output and signing
 
 - Upload bundle: `distribution/SauMoon-v1-release-signed.aab`. Verify it with `jarsigner -verify` before upload. This artifact is not committed to Git.

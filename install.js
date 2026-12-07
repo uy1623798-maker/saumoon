@@ -1,4 +1,18 @@
 // Chrome provides an install prompt when its installability requirements are met.
+// The Play Store wrapper opens this same website. Check quietly for a fresh
+// service worker when the app opens or returns to the foreground. The next
+// launch loads the latest web files without interrupting a call or draft.
+let lastUpdateCheck = 0;
+async function checkForWebUpdate() {
+  if (!('serviceWorker' in navigator) || !navigator.onLine || Date.now() - lastUpdateCheck < 60 * 60 * 1000) return;
+  lastUpdateCheck = Date.now();
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    await registration.update();
+  } catch (error) { console.warn('Automatic update check:', error); }
+}
+window.addEventListener('load', checkForWebUpdate);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForWebUpdate(); });
 let installPrompt;
 const installButton = document.getElementById('installButton');
 const installHelp = document.getElementById('installHelp');
