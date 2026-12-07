@@ -42,6 +42,13 @@
 
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
   const escape = text => String(text).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;', "'":'&#039;' })[c]);
+  const starters = [
+    'What tiny thing made you smile today? ✨',
+    'If we could teleport anywhere tonight, where? 🌙',
+    'Pick a song for our mood right now 🎶',
+    'What should our next little adventure be? 💫'
+  ];
+  let starterIndex = Math.floor(Math.random() * starters.length);
   function toast(text) { el.toast.textContent = text; el.toast.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.toast.classList.remove('show'), 2600); }
   function setStatus(text, online = false) { el.status.textContent = text; el.status.style.color = online ? '#169c5a' : ''; }
   function canSend() { return conn?.open && conn.ready && key; }
@@ -50,7 +57,27 @@
   function stateTick(state) { return state === 'read' ? '<span class="ticks read">✓✓</span>' : state === 'delivered' ? '<span class="ticks">✓✓</span>' : state === 'sent' ? '<span class="ticks">✓</span>' : '<span class="ticks">◷</span>'; }
   function attachmentMarkup(file) { const url = file.data ? URL.createObjectURL(new Blob([base64ToBytes(file.data)], { type: 'application/octet-stream' })) : ''; return `<a class="attachment" href="${url || '#'}" ${url ? `download="${escape(file.name)}"` : ''}><span class="file-icon">${file.type?.startsWith('image/') ? '▧' : '▣'}</span><span>${escape(file.name)}<br><small>${Math.ceil(file.size / 1024)} KB</small></span></a>`; }
   function messageNode(msg) { const node = document.createElement('article'); node.className = `bubble ${msg.mine ? 'mine' : ''}`; node.dataset.id = msg.id; node.innerHTML = `${msg.text ? `<div class="body">${escape(msg.text)}</div>` : ''}${msg.file ? attachmentMarkup(msg.file) : ''}<div class="meta"><span>${formatTime(msg.time)}</span>${msg.mine ? stateTick(msg.state) : ''}</div>`; return node; }
-  async function renderMessages() { await DuoDB.pruneExpired(); const messages = await DuoDB.getMessages(); el.messages.innerHTML = ''; if (!messages.length) el.messages.innerHTML = '<p class="empty">Messages disappear after 24 hours. Start the conversation when you are connected.</p>'; else messages.forEach(m => el.messages.append(messageNode(m))); scrollBottom(); }
+  async function renderMessages() {
+    await DuoDB.pruneExpired();
+    const messages = await DuoDB.getMessages();
+    el.messages.innerHTML = '';
+    if (!messages.length) {
+      el.messages.innerHTML = `<div class="empty"><div class="empty-art" aria-hidden="true">♥<span>✦</span></div><h2>The story starts here</h2><p>Need a little spark? Try this:</p><blockquote id="starterText">${escape(starters[starterIndex])}</blockquote><div class="empty-actions"><button type="button" data-empty-action="next">Another idea ↻</button><button type="button" data-empty-action="use">Use this →</button></div><small>Messages disappear after 24 hours.</small></div>`;
+    } else messages.forEach(m => el.messages.append(messageNode(m)));
+    scrollBottom();
+  }
+  el.messages.addEventListener('click', event => {
+    const button = event.target.closest('[data-empty-action]');
+    if (!button) return;
+    if (button.dataset.emptyAction === 'next') {
+      starterIndex = (starterIndex + 1) % starters.length;
+      $('starterText').textContent = starters[starterIndex];
+    } else {
+      el.input.value = starters[starterIndex];
+      el.input.dispatchEvent(new Event('input'));
+      el.input.focus();
+    }
+  });
   function scrollBottom() { requestAnimationFrame(() => { el.messages.scrollTop = el.messages.scrollHeight; }); }
   async function saveAndRender(message) { await DuoDB.putMessage(message); const empty = el.messages.querySelector('.empty'); if (empty) empty.remove(); el.messages.append(messageNode(message)); scrollBottom(); }
   async function replaceMessage(id) { const msg = (await DuoDB.getMessages()).find(m => m.id === id); const old = el.messages.querySelector(`[data-id="${CSS.escape(id)}"]`); if (msg && old) old.replaceWith(messageNode(msg)); }
@@ -287,6 +314,12 @@
     cloud?.close(); peer?.destroy(); clearTimeout(reconnectTimer); clearTimeout(signalRetryTimer);
     await DuoDB.forgetSession(); localStorage.removeItem(SESSION_DB);
     location.reload();
+  });
+  const dataMenu = $('dataMenu');
+  $('moreButton').addEventListener('click', () => {
+    const showing = dataMenu.classList.toggle('hidden') === false;
+    dataMenu.open = showing;
+    $('moreButton').setAttribute('aria-expanded', String(showing));
   });
   $('themeButton').addEventListener('click', () => { document.body.classList.toggle('dark'); $('themeButton').textContent = document.body.classList.contains('dark') ? '☀ Light mode' : '☾ Dark mode'; });
   el.composer.addEventListener('submit', async event => { event.preventDefault(); const text = el.input.value.trim(); if (!text && !selectedFile) return; if (text) { await sendText(text); el.input.value = ''; } if (selectedFile) { const file = selectedFile; selectedFile = null; el.preview.classList.add('hidden'); await queueFile(file); } });
