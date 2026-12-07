@@ -1,5 +1,5 @@
 {
-  "name": "SauMoon — private two-person chat",
+  "name": "SauMoon",
   "short_name": "SauMoon",
   "description": "Encrypted two-person chat with local history and cloud text sync.",
   "start_url": "./",

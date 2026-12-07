@@ -1,21 +1,21 @@
 # SauMoon Android release
 
-This folder contains a Bubblewrap Trusted Web Activity wrapper for the live SauMoon PWA. Package ID: `com.wetakefwd.saumoon`; version code `1`; target API `36`.
+This folder contains a Bubblewrap Trusted Web Activity wrapper for the live SauMoon PWA. Package ID: `com.wetakefwd.saumoon`; version code `2`; target API `36`. Version 2 launches the `saumoon` URL and uses **SauMoon** as the Android launcher name.
 
 ## How updates reach users
 
-- Chat UI, JavaScript, CSS, and Firebase client changes are web updates. Publish them to the **original** `saumyaa-chat-pwa` GitHub Pages repository, because this Android wrapper opens that URL. SauMoon checks for a new service worker on launch and when it returns to the foreground. New web files load on the next app launch; the in-app **Update app** button can check immediately. This does not require a new Play release.
+- Chat UI, JavaScript, CSS, and Firebase client changes are web updates. Publish them to the `saumoon` GitHub Pages repository for Android wrapper version 2. Keep the original `saumyaa-chat-pwa` repository updated until users on version 1 have upgraded. SauMoon checks for a new service worker on launch and when it returns to the foreground. New web files load on the next app launch; the in-app **Update app** button can check immediately. This does not require a new Play release.
 - Android wrapper changes (package code, permissions, icons/splash in the APK, launch URL, or target SDK) require a new signed AAB uploaded to the **same Play Console app**. Increase `versionCode` in `project/app/build.gradle` for every Play release, then submit the release for Google Play review. Google Play installs approved updates according to each user's Play Store auto-update setting. A website update cannot change the installed Android wrapper.
 - Keep both GitHub Pages repositories in sync if you want the preferred `saumoon` browser link to show the same web version.
 
 ## Local output and signing
 
-- Upload bundle: `distribution/SauMoon-v1-release-signed.aab`. Verify it with `jarsigner -verify` before upload. This artifact is not committed to Git.
+- Upload bundle: `distribution/SauMoon-v2-release-signed.aab`. It was built and verified with `jarsigner -verify` on 8 December 2026. This artifact is not committed to Git.
 - Upload keystore: `project/android.keystore`. Its alias is `saumoon_upload`.
 - Keystore/key password: `PRIVATE-upload-key-password.txt`. Both files are excluded by `.gitignore`. Back them up separately in a password manager or encrypted archive before using the key for a Play upload. Losing the upload key requires a Play upload-key reset; losing the password means the keystore cannot be used.
 - Upload certificate SHA-256: `B1:2D:95:8D:B5:28:21:B9:7C:D0:49:19:9E:98:0B:AB:CA:9A:79:69:16:CD:56:B0:DD:A9:BD:6F:16:A0:BA:DF`.
 
-The generated source is in `project/`. `make_icons.py` creates the matching PWA and Android launcher icons, and `make_store_assets.py` creates `store-assets/feature-graphic.png` (1024 x 500). The Play listing copy and review instructions are in `store-listing.md`.
+The generated source is in `project/`. `make_icons.py` creates the matching PWA and Android launcher icons, and `make_store_assets.py` creates `store-assets/feature-graphic.png` (1024 x 500). The Play listing copy and review instructions are in `store-listing.md`. Chrome-installed shortcuts created from an older manifest can keep their old launcher label; remove that old shortcut and install from the `saumoon` URL if Chrome does not refresh it.
 
 To rebuild on this Windows machine, set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to the installed SDK, run `project/gradlew.bat :app:bundleRelease` in `project/`, then use `jarsigner` with the upload keystore to sign the resulting AAB. `bubblewrap build` currently rejects the installed SDK because its command-line-tools folder is missing, but the Gradle bundle task succeeded with the installed API 36 SDK.
 

@@ -16,9 +16,9 @@ Use the generated shared code and share it privately. Calls depend on both devic
 
 **Category:** Communication
 
-**Privacy policy URL:** https://uy1623798-maker.github.io/saumyaa-chat-pwa/privacy.html
+**Privacy policy URL:** https://uy1623798-maker.github.io/saumoon/privacy.html
 
-**Account deletion URL:** https://uy1623798-maker.github.io/saumyaa-chat-pwa/delete-data.html
+**Account deletion URL:** https://uy1623798-maker.github.io/saumoon/delete-data.html
 
 **App access instructions for Play reviewers:** No SMS or existing account is required. On two devices, enter `9876543210` as your number on device A and `9123456780` as your friend's number. Reverse these on device B. On device A, tap Generate code, copy the code and enter the exact same code on device B, then tap Start chatting on both. The first two browser identities join that new room. Use a new generated code for each review session to avoid the two-device limit from an earlier session.
 

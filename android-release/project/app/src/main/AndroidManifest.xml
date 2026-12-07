@@ -151,7 +151,7 @@
                 <data android:scheme="https"
                     android:host="@string/hostName"
                 
-                    android:pathPrefix="/saumyaa-chat-pwa/"
+                    android:pathPrefix="/saumoon/"
                 
                 />
             </intent-filter>
